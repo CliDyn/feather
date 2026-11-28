@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 feather contributors
+# SPDX-License-Identifier: BSD-3-Clause
 """Load ICON-ESM-ER ensemble members from Parquet-format kerchunk stores.
 
 The EERIE CMOR tree publishes only ``r1i1p1f1`` for ICON-ESM-ER.  The
@@ -541,6 +543,12 @@ class ICONKerchunkLoader:
 
         path = self._store_path(model, store)
         logger.debug("Opening ICON kerchunk store %s for %s", path, model)
+        from feather.data.kerchunk_loader import (
+            stale_check_seconds,
+            warn_stale_references,
+        )
+
+        warn_stale_references(path, stale_check_seconds(self._config))
         fs = fsspec.filesystem(
             "reference", fo=str(path), remote_protocol="file", lazy=True,
         )
