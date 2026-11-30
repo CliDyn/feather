@@ -38,6 +38,9 @@ def run_pipeline(
     no_llm: bool = False,
     provenance_hash: str = "stat",
     provenance_hash_obs: str | None = None,
+    site_extra_outputs: list[str] | None = None,
+    disclaimer: str | None = None,
+    site_dir: str | None = None,
 ) -> dict[str, Any]:
     """Run the feather pipeline (diagnostics -> analyze -> report -> website).
 
@@ -75,6 +78,10 @@ def run_pipeline(
         Input fingerprint policy (``"none"``, ``"stat"``, ``"content"``)
         for the provenance record; the obs policy defaults to the general
         one.  See :mod:`feather.provenance`.
+    site_extra_outputs, disclaimer, site_dir
+        Website step: further output directories to merge, a Markdown
+        disclaimer file, and the site directory.  See
+        :class:`feather.website.generator.SiteGenerator`.
 
     Returns
     -------
@@ -134,6 +141,9 @@ def _pipeline(
     ensemble_only: bool,
     replot_from_netcdf: bool,
     no_llm: bool,
+    site_extra_outputs: list[str] | None,
+    disclaimer: str | None,
+    site_dir: str | None,
 ) -> dict[str, Any]:
     """Body of :func:`run_pipeline`, run inside its provenance scope."""
     if isinstance(steps, str):
@@ -193,7 +203,13 @@ def _pipeline(
     if "website" in steps:
         from feather.website.generator import SiteGenerator
 
-        gen = SiteGenerator(config, no_llm=no_llm)
+        gen = SiteGenerator(
+            config,
+            no_llm=no_llm,
+            extra_outputs=site_extra_outputs,
+            disclaimer=disclaimer,
+            site_dir=site_dir,
+        )
         summary["site_dir"] = gen.build()
 
     return summary

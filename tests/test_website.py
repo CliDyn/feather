@@ -764,3 +764,121 @@ class TestNoLlm:
         diag_html = (site_dir / "global_biases.html").read_text()
         assert "meta-table" in diag_html
         assert "Variables" in diag_html
+
+
+# ── Extra outputs, disclaimer, site_dir ──────────────────────────────
+
+
+class TestRenderDisclaimer:
+    def test_title_headings_lists_paragraphs(self):
+        from feather.website.generator import render_disclaimer
+
+        title, body = render_disclaimer(
+            "# Read first\n\nLine one\nline two.\n\n## How\n\n"
+            "- **Bold** item\n  continued\n- `code` and *em*\n"
+        )
+        assert title == "Read first"
+        assert "<p>Line one line two.</p>" in body
+        assert "<h3>How</h3>" in body
+        assert "<li><strong>Bold</strong> item continued</li>" in body
+        assert "<li><code>code</code> and <em>em</em></li>" in body
+
+    def test_html_is_escaped(self):
+        from feather.website.generator import render_disclaimer
+
+        title, body = render_disclaimer("<script>x</script> & y")
+        assert title == ""
+        assert "<script>" not in body
+        assert "&lt;script&gt;" in body and "&amp;" in body
+
+    def test_repo_disclaimer_renders(self):
+        from feather.website.generator import render_disclaimer
+
+        path = Path(__file__).parent.parent / "configs/disclaimers/eerie_10_mems.md"
+        title, body = render_disclaimer(path.read_text(encoding="utf-8"))
+        assert title.startswith("Read before use")
+        assert body.count("<li>") == 6
+        assert "Gemini 2.5 Flash" in body
+
+
+class TestMultiSourceSite:
+    def _setup(self, tmp_path):
+        cfg = _make_config(tmp_path)
+        main = Path(cfg.output_dir)
+        extra = tmp_path / "extra"
+        _create_figure(main / "figures", "global_biases", "tas_bias",
+                       metadata={"title": "T bias", "group": "evaluation"})
+        _create_synthesis(main / "analysis", "global_biases",
+                          {"headline_finding": "MAIN HEADLINE"})
+        _create_figure(extra / "figures", "ssh_variability", "ssh_std",
+                       metadata={"title": "SSH std", "group": "sea_level"})
+        _create_analysis(extra / "analysis", "ssh_variability", "ssh_std",
+                         {"summary": "EXTRA SUMMARY"})
+        _create_synthesis(extra / "analysis", "ssh_variability",
+                          {"headline_finding": "EXTRA HEADLINE"})
+        # Same diagnostic in both: the main output must win.
+        _create_figure(extra / "figures", "global_biases", "other_fig",
+                       metadata={"title": "Other"})
+        return cfg, main, extra
+
+    def test_merges_sources_first_wins(self, tmp_path):
+        cfg, main, extra = self._setup(tmp_path)
+        gen = SiteGenerator(cfg, extra_outputs=[extra])
+        diags = {d["name"]: d for d in gen.collect_diagnostics()}
+        assert set(diags) == {"global_biases", "ssh_variability"}
+        assert [f["stem"] for f in diags["global_biases"]["figures"]] == ["tas_bias"]
+        ssh = diags["ssh_variability"]
+        assert ssh["figures"][0]["analysis"]["summary"] == "EXTRA SUMMARY"
+        assert ssh["synthesis"]["headline_finding"] == "EXTRA HEADLINE"
+
+    def test_build_copies_from_each_source(self, tmp_path):
+        cfg, main, extra = self._setup(tmp_path)
+        site = tmp_path / "combined_site"
+        out = SiteGenerator(cfg, extra_outputs=[extra], site_dir=site).build()
+        assert out == site
+        assert (site / "figures/global_biases/tas_bias.png").exists()
+        assert (site / "figures/ssh_variability/ssh_std.png").exists()
+        assert not (site / "figures/global_biases/other_fig.png").exists()
+        assert (site / "ssh_variability.html").exists()
+        assert not (main / "site").exists()
+
+    def test_config_defaults(self, tmp_path):
+        cfg, main, extra = self._setup(tmp_path)
+        disc = tmp_path / "d.md"
+        disc.write_text("# Careful\n\nText.", encoding="utf-8")
+        cfg.website.update(extra_outputs=[str(extra)],
+                           disclaimer_file=str(disc),
+                           site_dir=str(tmp_path / "s"))
+        gen = SiteGenerator(cfg)
+        assert gen.site_dir == tmp_path / "s"
+        assert gen.disclaimer_path == disc
+        assert len(gen.sources) == 2
+
+    def test_disclaimer_on_every_page(self, tmp_path):
+        cfg, main, extra = self._setup(tmp_path)
+        disc = tmp_path / "d.md"
+        disc.write_text("# Careful now\n\nDo not cite.", encoding="utf-8")
+        site = SiteGenerator(cfg, extra_outputs=[extra],
+                             disclaimer=disc).build()
+        index = (site / "index.html").read_text(encoding="utf-8")
+        assert 'id="disclaimer"' in index
+        assert "Do not cite." in index
+        assert "disclaimer-banner" not in index
+        page = (site / "ssh_variability.html").read_text(encoding="utf-8")
+        assert "disclaimer-banner" in page
+        assert "Careful now" in page
+        assert "index.html#disclaimer" in page
+
+    def test_no_disclaimer_by_default(self, tmp_path):
+        cfg, main, extra = self._setup(tmp_path)
+        site = SiteGenerator(cfg).build()
+        assert "disclaimer" not in (site / "index.html").read_text(encoding="utf-8")
+
+    def test_refuses_to_replace_non_site_dir(self, tmp_path):
+        cfg, main, extra = self._setup(tmp_path)
+        target = tmp_path / "precious"
+        target.mkdir()
+        (target / "data.nc").write_text("x")
+        with pytest.raises(FileExistsError):
+            SiteGenerator(cfg, site_dir=target).build()
+        assert (target / "data.nc").exists()

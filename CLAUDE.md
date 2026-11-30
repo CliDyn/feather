@@ -885,6 +885,7 @@ If your data format is not supported, create a new loader class (see `GRIBLoader
 - Each step independently runnable via `--steps`; default is `all`
 - `--cmip6-individual` flag plots individual CMIP6 model lines/biases + MMM (passed only to diagnostics that accept it via `inspect.signature()`; supported by `GlobalBiases`, `SeasonalCycleDiag`, `TimeseriesDiag`, `RadiationBudget`, `SeaIceDiag`, `OceanSST`, `OceanEN4`)
 - `--no-llm` flag generates a figures-only website without LLM content: skips the `analyze` step entirely and suppresses synthesis boxes, analysis panels, headline findings, and AI Analysis badges in the HTML output. Metadata tables remain visible. Useful for quick dashboards without running LLM analysis.
+- Website step options (CLI flag / `website.*` config key): `--site-extra-output DIR…` / `extra_outputs` merges figures + analyses from further output dirs (first source wins on a duplicate diagnostic name); `--disclaimer FILE` / `disclaimer_file` renders a Markdown subset (`#`, `##`, `- `, `**`, `*`, backticks; all else escaped) in full at the top of the overview and as a banner on every diagnostic page (`configs/disclaimers/eerie_10_mems.md`); `--site-title`/`--site-subtitle` override `website.title`/`subtitle`; `--site-dir DIR` / `site_dir` writes the site elsewhere than `OUTPUT/site` (refuses to wipe a non-empty dir without `index.html`)
 - `run_pipeline()` returns summary dict: `{"figures": N, "analyses": N, ...}`
 - All `scripts/` files are legacy thin wrappers delegating to `feather.cli:main()`
 

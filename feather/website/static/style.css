@@ -703,3 +703,59 @@ img {
 }
 .prov-warn { color: var(--warning); }
 .prov-note { color: var(--text-muted); }
+
+/* ── Disclaimer ───────────────────────────────────────────────────── */
+.disclaimer-box {
+    background: rgba(245, 166, 35, 0.08);
+    border: 1px solid rgba(245, 166, 35, 0.45);
+    border-left: 4px solid #f5a623;
+    border-radius: 8px;
+    padding: 20px 24px;
+    margin-bottom: 32px;
+    line-height: 1.6;
+    color: var(--text-primary);
+}
+
+.disclaimer-box h2 {
+    font-size: 1.15rem;
+    margin: 0 0 12px;
+    color: #f5c46b;
+}
+
+.disclaimer-box h3 {
+    font-size: 0.98rem;
+    margin: 18px 0 6px;
+    color: var(--text-primary);
+}
+
+.disclaimer-box p,
+.disclaimer-box ul {
+    margin: 0 0 10px;
+    color: var(--text-secondary);
+}
+
+.disclaimer-box ul {
+    padding-left: 22px;
+}
+
+.disclaimer-box li {
+    margin-bottom: 4px;
+}
+
+.disclaimer-banner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: baseline;
+    background: rgba(245, 166, 35, 0.08);
+    border: 1px solid rgba(245, 166, 35, 0.45);
+    border-radius: 6px;
+    padding: 8px 14px;
+    margin-bottom: 20px;
+    font-size: 0.85rem;
+    color: #f5c46b;
+}
+
+.nav-link--disclaimer {
+    color: #f5c46b;
+}

@@ -181,6 +181,40 @@ def main(argv: list[str] | None = None):
         help="Generate website without LLM analysis (figures only)",
     )
     parser.add_argument(
+        "--site-extra-output",
+        nargs="+",
+        default=None,
+        metavar="DIR",
+        help="Website step: further feather output directories whose "
+             "figures and analyses are merged into the site (default: "
+             "website.extra_outputs in the config)",
+    )
+    parser.add_argument(
+        "--disclaimer",
+        default=None,
+        metavar="FILE",
+        help="Website step: Markdown file shown in full on the overview "
+             "page and as a banner on every diagnostic page (default: "
+             "website.disclaimer_file in the config)",
+    )
+    parser.add_argument(
+        "--site-dir",
+        default=None,
+        metavar="DIR",
+        help="Website step: where to write the site (default: "
+             "website.site_dir in the config, else OUTPUT/site)",
+    )
+    parser.add_argument(
+        "--site-title",
+        default=None,
+        help="Website step: site title (overrides website.title)",
+    )
+    parser.add_argument(
+        "--site-subtitle",
+        default=None,
+        help="Website step: site subtitle (overrides website.subtitle)",
+    )
+    parser.add_argument(
         "--no-skip-existing",
         action="store_true",
         help="Re-run steps even if output already exists",
@@ -253,6 +287,10 @@ def main(argv: list[str] | None = None):
             fa["vertex_location"] = args.vertex_location
     if args.output:
         cfg.output_dir = args.output
+    if args.site_title:
+        cfg.website["title"] = args.site_title
+    if args.site_subtitle:
+        cfg.website["subtitle"] = args.site_subtitle
 
     # Derive experiment and period from config if not set on CLI
     experiment = args.experiment or cfg.get_experiment()
@@ -288,6 +326,9 @@ def main(argv: list[str] | None = None):
             ensemble_only=args.ensemble_only,
             replot_from_netcdf=args.replot_from_netcdf,
             no_llm=args.no_llm,
+            site_extra_outputs=args.site_extra_output,
+            disclaimer=args.disclaimer,
+            site_dir=args.site_dir,
             provenance_hash=args.provenance_hash,
             provenance_hash_obs=args.provenance_hash_obs,
         )

@@ -24,6 +24,9 @@
                     href="{% block index_href %}index.html{% endblock %}">
                     Overview
                 </a>
+                {% if disclaimer_html %}
+                <a class="nav-link nav-link--disclaimer" href="index.html#disclaimer">Disclaimer</a>
+                {% endif %}
                 {% for group_key, group_label, group_diags in groups %}
                 <div class="group-section">
                     <div class="group-label">{{ group_label }}</div>
@@ -40,6 +43,14 @@
 
         <!-- Main -->
         <main class="main-content">
+            {% block disclaimer_banner %}
+            {% if disclaimer_html %}
+            <div class="disclaimer-banner" role="note">
+                <strong>{{ disclaimer_title }}</strong>
+                <a href="{% block disclaimer_href %}index.html#disclaimer{% endblock %}">Read the disclaimer</a>
+            </div>
+            {% endif %}
+            {% endblock %}
             {% block content %}{% endblock %}
         </main>
 
