@@ -185,6 +185,7 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
         # Optional daily CMIP6 envelope (read straight from the DRS NetCDF tree).
         self._cmip6_loader = None
         self._cmip6_models: list[str] = []
+        self._cmip6_variants: dict[str, str] = {}
         self._cmip6_label = "CMIP6"
         self._init_cmip6_daily()
 
@@ -239,6 +240,7 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
             self.config, discovered, root=root,
         )
         self._cmip6_models = [m.name for m in discovered]
+        self._cmip6_variants = {m.name: m.variant for m in discovered}
         logger.info(
             "CMIP6 daily envelope: %d model(s) — %s",
             len(self._cmip6_models), ", ".join(self._cmip6_models),
@@ -251,8 +253,8 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
         """Directory for per-model percentile NetCDF files (outside figures)."""
         return Path(self.config.output_dir) / "heatwave_hotspots"
 
-    def _nc_path(self, model: str, tag: str = "") -> Path:
-        start, end = self.period
+    def _nc_path(self, model: str, tag: str = "", period=None) -> Path:
+        start, end = period or self.period
         safe = model.replace("/", "_").replace(" ", "_")
         prefix = f"{tag}_" if tag else ""
         return self.nc_dir / f"{prefix}{safe}_percs_{start}_{end}.nc"
@@ -453,28 +455,7 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
                 logger.warning("  %s: skipping — %s", model, exc)
                 continue
 
-            lon = np.asarray(percs["lon"])
-            lat = np.asarray(percs["lat"])
-            gtype = grid_type or self.config.get_grid_type(model, self.domain)
-            if gtype != "healpix":
-                lon2d, lat2d = np.meshgrid(lon, lat)
-            else:
-                lon2d, lat2d = lon, lat
-
-            grid_key = self._grid_signature(lon2d, lat2d)
-            if grid_key not in self._interp_cache:
-                logger.info("  %s: building nereus interpolator (%d pts)",
-                            model, np.asarray(lon2d).size)
-                _, interp = nr_regrid_probe(
-                    percs["p99"].isel(year=0).values.ravel(),
-                    np.asarray(lon2d).ravel(), np.asarray(lat2d).ravel(),
-                    self._resolution, self._influence_radius,
-                )
-                self._interp_cache[grid_key] = interp
-                if self._target_lats is None:
-                    self._target_lats = interp.target_lat[:, 0]
-                    self._target_lons = interp.target_lon[0, :]
-            interp = self._interp_cache[grid_key]
+            interp = self._interp_for(model, percs, grid_type)
             t_lats, t_lons = self._target_lats, self._target_lons
 
             d_native = (percs["p99"] - percs["p875"])  # (year, lat, lon)
@@ -489,36 +470,78 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
 
         return d_common, trend_d, trend_d_pval, trend_lower
 
+    def _interp_for(self, model, percs, grid_type=None):
+        """Cached nereus interpolator from *percs*' grid to the common grid.
+
+        Sets the common grid (``_target_lats``/``_target_lons``) on first use.
+        """
+        lon = np.asarray(percs["lon"])
+        lat = np.asarray(percs["lat"])
+        gtype = grid_type or self.config.get_grid_type(model, self.domain)
+        if gtype != "healpix":
+            lon2d, lat2d = np.meshgrid(lon, lat)
+        else:
+            lon2d, lat2d = lon, lat
+
+        grid_key = self._grid_signature(lon2d, lat2d)
+        if grid_key not in self._interp_cache:
+            logger.info("  %s: building nereus interpolator (%d pts)",
+                        model, np.asarray(lon2d).size)
+            _, interp = nr_regrid_probe(
+                percs["p99"].isel(year=0).values.ravel(),
+                np.asarray(lon2d).ravel(), np.asarray(lat2d).ravel(),
+                self._resolution, self._influence_radius,
+            )
+            self._interp_cache[grid_key] = interp
+            if self._target_lats is None:
+                self._target_lats = interp.target_lat[:, 0]
+                self._target_lons = interp.target_lon[0, :]
+        return self._interp_cache[grid_key]
+
     # ── Per-model percentiles (cached) ─────────────────────────────────
 
     def _load_or_compute_percs(
-        self, model: str, loader=None, *, tag: str = "",
+        self, model: str, loader=None, *, tag: str = "", period=None,
+        variant: str | None = None, load=None,
     ) -> xr.Dataset:
         """Return Dataset(p99, p875) with dims (year, lat, lon), from NC or fresh.
 
         ``loader`` defaults to the main EERIE model loader; pass the daily CMIP6
         loader (with ``tag="cmip6"``) to cache CMIP6 percentiles separately.
+        ``period`` defaults to the analysis period.  ``variant`` is stored in
+        the cache; a cache recording another variant is recomputed.  ``load``
+        (``period -> DataArray``) replaces ``loader.load_var`` when given.
         """
         loader = loader or self.model_loader
-        nc_path = self._nc_path(model, tag=tag)
+        period = tuple(period or self.period)
+        nc_path = self._nc_path(model, tag=tag, period=period)
         if nc_path.exists():
-            logger.info("  %s: loading percentiles from %s", model, nc_path.name)
             ds = xr.open_dataset(nc_path)
-            if {"p99", "p875"}.issubset(ds.data_vars):
+            cached_variant = ds.attrs.get("variant")
+            if variant and cached_variant and cached_variant != variant:
+                logger.info("  %s: %s holds %s, not %s — recomputing", model,
+                            nc_path.name, cached_variant, variant)
+            elif {"p99", "p875"}.issubset(ds.data_vars):
+                logger.info("  %s: loading percentiles from %s", model, nc_path.name)
                 return ds
-            logger.info("  %s: NC incomplete — recomputing", model)
+            else:
+                logger.info("  %s: NC incomplete — recomputing", model)
+            ds.close()
 
-        logger.info("  %s: computing yearly P99/P87.5 from daily tasmax", model)
-        da = loader.load_var(
-            model, "tasmax", table="day", period=self.period,
-        )
-        ds = self._compute_percentiles(da)
-        self._save_nc(model, ds, tag=tag)
+        logger.info("  %s: computing yearly P99/P87.5 from daily tasmax %s–%s",
+                    model, *period)
+        if load is not None:
+            da = load(period)
+        else:
+            da = loader.load_var(model, "tasmax", table="day", period=period)
+        ds = self._compute_percentiles(da, period=period)
+        self._save_nc(model, ds, tag=tag, period=period, variant=variant)
         return ds
 
-    def _compute_percentiles(self, da: xr.DataArray) -> xr.Dataset:
+    def _compute_percentiles(self, da: xr.DataArray, period=None) -> xr.Dataset:
         """Year-by-year P99/P87.5 of daily tasmax (bounds memory like heatwave)."""
-        start_year, end_year = int(self.period[0]), int(self.period[1])
+        period = period or self.period
+        start_year, end_year = int(period[0]), int(period[1])
         if "time" not in da.dims or da.sizes["time"] == 0:
             raise ValueError("no daily tasmax timesteps in period")
         all_years = da.time.dt.year.values
@@ -556,10 +579,14 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
             "p875": _stack(p875_list, "p875"),
         })
 
-    def _save_nc(self, model: str, ds: xr.Dataset, tag: str = "") -> None:
-        nc_path = self._nc_path(model, tag=tag)
+    def _save_nc(self, model: str, ds: xr.Dataset, tag: str = "",
+                 period=None, variant: str | None = None) -> None:
+        period = tuple(period or self.period)
+        nc_path = self._nc_path(model, tag=tag, period=period)
         nc_path.parent.mkdir(parents=True, exist_ok=True)
-        start, end = self.period
+        start, end = period
+        if variant:
+            ds = ds.assign_attrs(variant=variant)
         ds = ds.assign_attrs(
             Conventions="CF-1.8",
             title=f"Yearly tasmax percentiles (P99, P87.5) — {model} ({start}–{end})",
@@ -700,28 +727,8 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
         years = np.asarray(d_common[ref_model]["year"], dtype=np.float64)
         rng = np.random.default_rng(0)
         out: list[dict] = []
-        orog = None
-        if any(r.get("min_elev") is not None for r in _REGIONS):
-            orog = self._common_orography(lats, lons)
-            if orog is None:
-                logger.warning(
-                    "  No ERA5 orography (obs_datasets.ERA5_OROG) — regions "
-                    "with an elevation threshold are skipped")
-
-        for region in _REGIONS:
-            rmask = self._region_box_mask(lats, lons, region)
+        for region, rmask in self._region_masks(lats, lons, land_mask):
             min_elev = region.get("min_elev")
-            if min_elev is not None:
-                if orog is None:
-                    continue
-                rmask = rmask & (orog >= min_elev)
-                n_cells = int((rmask & land_mask).sum())
-                logger.info("  %s: %d land cells at >= %g m",
-                            region["title"], n_cells, min_elev)
-                if n_cells == 0:
-                    logger.warning("  %s: no land cells at >= %g m — skipped",
-                                   region["title"], min_elev)
-                    continue
             obs_series = self._regional_series(
                 d_common[ref_model], rmask, land_mask, areas,
             )
@@ -757,6 +764,38 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
                 "cmip6_series": cmip6_series,
                 "cmip6_trends": cmip6_trends,
             })
+        return out
+
+    def _region_masks(self, lats, lons, land_mask) -> list[tuple[dict, xr.DataArray]]:
+        """``(region, box mask)`` for every region that has land cells.
+
+        Regions with ``min_elev`` keep only cells whose ERA5 orography reaches
+        it; they are skipped (with a warning) without orography or when no
+        land cell qualifies.
+        """
+        orog = None
+        if any(r.get("min_elev") is not None for r in _REGIONS):
+            orog = self._common_orography(lats, lons)
+            if orog is None:
+                logger.warning(
+                    "  No ERA5 orography (obs_datasets.ERA5_OROG) — regions "
+                    "with an elevation threshold are skipped")
+        out = []
+        for region in _REGIONS:
+            rmask = self._region_box_mask(lats, lons, region)
+            min_elev = region.get("min_elev")
+            if min_elev is not None:
+                if orog is None:
+                    continue
+                rmask = rmask & (orog >= min_elev)
+                n_cells = int((rmask & land_mask).sum())
+                logger.info("  %s: %d land cells at >= %g m",
+                            region["title"], n_cells, min_elev)
+                if n_cells == 0:
+                    logger.warning("  %s: no land cells at >= %g m — skipped",
+                                   region["title"], min_elev)
+                    continue
+            out.append((region, rmask))
         return out
 
     @staticmethod
