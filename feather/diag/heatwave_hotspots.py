@@ -79,6 +79,7 @@ from feather.diag._families import family_label
 from feather.diag._extremes_obs import (
     obs_ref_label,
     obs_ref_model_name,
+    _open_era5_orog,
     _open_era5_sftlf,
 )
 from feather.util.spatial import compute_latlon_areas
@@ -95,8 +96,14 @@ _BE_LANDMASK_PATH = Path(
     "/work/bm1344/AWI/OBS/berkeleyearth/Land_TMAX_Gridded_0p25deg.nc"
 )
 
-# Paper region set (8 objective hotspots + 2 cold-spots).  Boxes are
-# (lat_min, lat_max, lon_min, lon_max) in -180..180 longitude.
+# Paper region set (8 objective hotspots + 2 cold-spots), then added regions.
+# Boxes are (lat_min, lat_max, lon_min, lon_max) in -180..180 longitude.
+# Optional ``min_elev`` (m): only land cells whose ERA5 surface altitude
+# (``obs_datasets.ERA5_OROG``, on the common grid) is at least this high
+# count; the same cells are used for ERA5, every model and CMIP6.  ERA5 at
+# 0.25 deg smooths peaks heavily (Kilimanjaro ~2100 m, Alps max ~2400 m), so
+# the thresholds are set on that orography, not on real summit heights.
+# Without ERA5_OROG a region with ``min_elev`` is skipped with a warning.
 _REGIONS: list[dict] = [
     {"key": "europe",    "title": "Northwest Europe",   "lat": (45, 58),  "lon": (-5, 12)},
     {"key": "china",     "title": "Central China",      "lat": (27, 37),  "lon": (95, 110)},
@@ -108,7 +115,25 @@ _REGIONS: list[dict] = [
     {"key": "nwcanada",  "title": "Northwest Canada",   "lat": (62, 72),  "lon": (-135, -115)},
     {"key": "nafrica",   "title": "North Africa",       "lat": (20, 35),  "lon": (10, 35)},
     {"key": "siberia",   "title": "Siberia",            "lat": (55, 75),  "lon": (75, 140)},
+    # Added regions.  Glaciated mountain regions use an elevation filter.
+    {"key": "alps",      "title": "European Alps",      "lat": (44, 48.5),"lon": (5, 16),     "min_elev": 1500},
+    {"key": "hma",       "title": "High Mountain Asia + Tarim", "lat": (27, 42), "lon": (70, 95)},
+    {"key": "hma_high",  "title": "High Mountain Asia", "lat": (27, 42),  "lon": (70, 95),    "min_elev": 3000},
+    {"key": "alaska",    "title": "Alaska–Yukon ranges","lat": (58, 64),  "lon": (-155, -135),"min_elev": 1000},
+    {"key": "kilikenya", "title": "Kilimanjaro–Mt Kenya","lat": (-3.5, 0.5),"lon": (36.5, 38), "min_elev": 2000},
+    {"key": "philippines","title": "Philippines",       "lat": (5, 19),   "lon": (117, 127)},
+    {"key": "safrica",   "title": "Southern Africa",    "lat": (-35, -15),"lon": (11, 41)},
+    {"key": "congo",     "title": "Congo Basin",        "lat": (-7, 5),   "lon": (12, 29)},
+    {"key": "laplata",   "title": "La Plata Basin",     "lat": (-35, -15),"lon": (-64, -44)},
+    {"key": "amazon",    "title": "Amazon",             "lat": (-15, 5),  "lon": (-75, -50)},
 ]
+
+
+def region_title(region: dict) -> str:
+    """Display title, with the elevation filter when the region has one."""
+    if region.get("min_elev") is not None:
+        return f"{region['title']} (≥{region['min_elev']:g} m)"
+    return region["title"]
 
 
 @register
@@ -587,8 +612,7 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
         )
         sftlf = _open_era5_sftlf(self.config)
         if sftlf is not None:
-            frac = sftlf.interp(lat=target.lat, lon=target.lon, method="nearest",
-                                kwargs={"fill_value": 0.0})
+            frac = _nearest_periodic(sftlf, target.lat, target.lon)
             return frac > self._land_thresh
         # Fall back to Berkeley land mask (0..1 fraction)
         if _BE_LANDMASK_PATH.exists():
@@ -597,13 +621,23 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
                 mask = ds["land_mask"].rename({"latitude": "lat", "longitude": "lon"})
                 if float(mask.lon.min()) < 0:
                     mask = mask.assign_coords(lon=((mask.lon + 360) % 360)).sortby("lon")
-                frac = mask.interp(lat=target.lat, lon=target.lon, method="nearest",
-                                   kwargs={"fill_value": 0.0})
+                frac = _nearest_periodic(mask, target.lat, target.lon)
                 return frac > (self._land_thresh / 100.0)
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning("  Could not load Berkeley land mask: %s", exc)
         logger.warning("  No land mask available — using all grid points")
         return target.astype(bool) | True
+
+    def _common_orography(self, lats, lons) -> xr.DataArray | None:
+        """ERA5 surface altitude (m) on the common grid, or None."""
+        orog = _open_era5_orog(self.config)
+        if orog is None:
+            return None
+        return _nearest_periodic(
+            orog, xr.DataArray(lats, dims="lat", coords={"lat": lats}),
+            xr.DataArray(lons, dims="lon", coords={"lon": lons}),
+            method="linear", fill_value=np.nan,
+        )
 
     # ── Regional aggregation ───────────────────────────────────────────
 
@@ -645,9 +679,28 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
         years = np.asarray(d_common[ref_model]["year"], dtype=np.float64)
         rng = np.random.default_rng(0)
         out: list[dict] = []
+        orog = None
+        if any(r.get("min_elev") is not None for r in _REGIONS):
+            orog = self._common_orography(lats, lons)
+            if orog is None:
+                logger.warning(
+                    "  No ERA5 orography (obs_datasets.ERA5_OROG) — regions "
+                    "with an elevation threshold are skipped")
 
         for region in _REGIONS:
             rmask = self._region_box_mask(lats, lons, region)
+            min_elev = region.get("min_elev")
+            if min_elev is not None:
+                if orog is None:
+                    continue
+                rmask = rmask & (orog >= min_elev)
+                n_cells = int((rmask & land_mask).sum())
+                logger.info("  %s: %d land cells at >= %g m",
+                            region["title"], n_cells, min_elev)
+                if n_cells == 0:
+                    logger.warning("  %s: no land cells at >= %g m — skipped",
+                                   region["title"], min_elev)
+                    continue
             obs_series = self._regional_series(
                 d_common[ref_model], rmask, land_mask, areas,
             )
@@ -670,9 +723,10 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
 
             out.append({
                 "key": region["key"],
-                "title": region["title"],
+                "title": region_title(region),
                 "lat": region["lat"],
                 "lon": region["lon"],
+                "min_elev": min_elev,
                 "years": years,
                 "obs_series": obs_series,
                 "obs_trend": obs_trend,
@@ -1973,6 +2027,34 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
             plot_type="map",
         )
         return fig, meta
+
+
+def _nearest_periodic(
+    src: xr.DataArray, lat, lon, *, method: str = "nearest",
+    fill_value: float = 0.0,
+) -> xr.DataArray:
+    """Sample a 0..360 lat/lon field onto (lat, lon), periodic in lon.
+
+    Nearest neighbour by default (``method="linear"`` for continuous fields
+    such as orography).
+
+    ``xarray.interp`` returns the fill value outside the source longitude
+    range even for ``method="nearest"``.  A 0.25 deg source runs 0..359.75
+    while the nereus common grid runs 0.125..359.875, so the last target
+    column (just west of the prime meridian) fell outside the source and
+    the land mask turned it into ocean: a white line down 0 deg E on every
+    map.  The first/last source columns are copied across the seam first.
+    Cells outside the source *latitude* range get ``fill_value`` (default 0,
+    i.e. not land).
+    """
+    lons = src["lon"].values
+    parts = [src]
+    if lons.size > 1:
+        parts.append(src.isel(lon=[-1]).assign_coords(lon=[lons[-1] - 360.0]))
+        parts.append(src.isel(lon=[0]).assign_coords(lon=[lons[0] + 360.0]))
+        src = xr.concat(parts, dim="lon").sortby("lon")
+    return src.interp(lat=lat, lon=lon, method=method,
+                      kwargs={"fill_value": fill_value})
 
 
 def nr_regrid_probe(values, lon, lat, resolution, influence_radius):

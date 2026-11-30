@@ -112,8 +112,16 @@ def test_registered():
 
 
 def test_region_set_count():
-    assert len(_REGIONS) == 10
-    assert {r["key"] for r in _REGIONS} >= {"europe", "siberia", "nafrica"}
+    assert len(_REGIONS) == 20
+    keys = {r["key"] for r in _REGIONS}
+    assert keys >= {"europe", "siberia", "nafrica"}
+    assert keys >= {"alps", "hma", "hma_high", "alaska", "kilikenya", "philippines",
+                    "safrica", "congo", "laplata", "amazon"}
+    elev = {r["key"]: r["min_elev"] for r in _REGIONS if "min_elev" in r}
+    assert elev == {"alps": 1500, "hma_high": 3000, "alaska": 1000,
+                    "kilikenya": 2000}
+    hma = next(r for r in _REGIONS if r["key"] == "hma")
+    assert hma["lat"] == (27, 42)  # includes the Tarim Basin, no threshold
 
 
 # ── Percentile computation ───────────────────────────────────────────────────
@@ -219,7 +227,9 @@ def test_compute_and_plot_smoke(diag):
     results = diag.compute()
     assert results["ref_model"] == "ERA5"
     assert set(results["models"]) == {"ModelA", "ModelB"}
-    assert len(results["regions"]) == 10
+    # No ERA5_OROG configured → the 4 elevation-filtered regions are skipped.
+    assert len(results["regions"]) == 16  # 20 - 4
+    assert not any(r["min_elev"] for r in results["regions"])
     assert results["trend_d"]["ERA5"].dims == ("lat", "lon")
     # tail-widening trend should be positive (we built a widening distribution)
     assert float(np.nanmean(results["trend_d"]["ERA5"].values)) > 0
@@ -536,3 +546,108 @@ def test_trend_panels_in_pooled_mode(diag):
             "heatwave_hotspots_trend_diff_family"} <= ids
     import matplotlib.pyplot as plt
     plt.close("all")
+
+
+class TestNearestPeriodic:
+    """Land-mask lookup must not leave a gap at the prime meridian."""
+
+    def test_seam_column_takes_nearest_across_360(self):
+        import numpy as np
+        import xarray as xr
+
+        from feather.diag.heatwave_hotspots import _nearest_periodic
+
+        src_lon = np.arange(0.0, 360.0, 0.25)          # 0 .. 359.75
+        src_lat = np.array([-80.0, 0.0])
+        src = xr.DataArray(np.full((2, src_lon.size), 100.0),
+                           dims=("lat", "lon"),
+                           coords={"lat": src_lat, "lon": src_lon})
+        tgt_lon = np.arange(0.125, 360.0, 0.25)        # .. 359.875
+        out = _nearest_periodic(src, xr.DataArray(src_lat, dims="lat"),
+                                xr.DataArray(tgt_lon, dims="lon"))
+        assert np.all(out.values == 100.0)             # no 0 column at 359.875
+
+        # Plain interp (the old code) does leave that column at the fill value.
+        old = src.interp(lat=src_lat, lon=tgt_lon, method="nearest",
+                         kwargs={"fill_value": 0.0})
+        assert old.values[0, -1] == 0.0
+
+
+# ── Elevation-filtered regions ───────────────────────────────────────────────
+
+_TEST_REGIONS = [
+    {"key": "box", "title": "Box", "lat": (10, 50), "lon": (100, 190)},
+    {"key": "high", "title": "High", "lat": (10, 50), "lon": (100, 190),
+     "min_elev": 1000},
+]
+
+
+def _region_inputs():
+    lats = np.array([-45.0, -15.0, 15.0, 45.0])
+    lons = np.array([0.0, 60.0, 120.0, 180.0, 240.0, 300.0])
+    years = np.arange(1980, 1985)
+    vals = (np.arange(4)[:, None] * 10 + np.arange(6)[None, :]).astype(float)
+    d = xr.DataArray(np.broadcast_to(vals, (5, 4, 6)).copy(),
+                     dims=("year", "lat", "lon"),
+                     coords={"year": years, "lat": lats, "lon": lons})
+    orog = xr.DataArray(np.zeros((4, 6)), dims=("lat", "lon"),
+                        coords={"lat": lats, "lon": lons})
+    orog.loc[{"lat": 45.0, "lon": 120.0}] = 2000.0
+    return d, lats, lons, orog
+
+
+def test_elevation_filter_selects_high_cells(diag, monkeypatch):
+    import feather.diag.heatwave_hotspots as hh
+
+    d, lats, lons, orog = _region_inputs()
+    monkeypatch.setattr(hh, "_REGIONS", _TEST_REGIONS)
+    monkeypatch.setattr(hh, "_open_era5_orog", lambda cfg: orog)
+    regions = diag._compute_regions(
+        {"ERA5": d}, {}, "ERA5", [], lats, lons, np.ones((4, 6)))
+    by_key = {r["key"]: r for r in regions}
+    # Box: cells lat {15, 45} × lon {120, 180} → mean of 22, 23, 32, 33.
+    np.testing.assert_allclose(by_key["box"]["obs_series"], 27.5)
+    # High: only (45 N, 120 E) is >= 1000 m → value 32.
+    np.testing.assert_allclose(by_key["high"]["obs_series"], 32.0)
+    assert by_key["high"]["title"] == "High (≥1000 m)"
+    assert by_key["high"]["min_elev"] == 1000
+    assert by_key["box"]["min_elev"] is None
+
+
+def test_elevation_region_skipped_without_orography(diag, monkeypatch):
+    import feather.diag.heatwave_hotspots as hh
+
+    d, lats, lons, _ = _region_inputs()
+    monkeypatch.setattr(hh, "_REGIONS", _TEST_REGIONS)
+    monkeypatch.setattr(hh, "_open_era5_orog", lambda cfg: None)
+    regions = diag._compute_regions(
+        {"ERA5": d}, {}, "ERA5", [], lats, lons, np.ones((4, 6)))
+    assert [r["key"] for r in regions] == ["box"]
+
+
+def test_elevation_region_skipped_when_no_cell_is_high(diag, monkeypatch):
+    import feather.diag.heatwave_hotspots as hh
+
+    d, lats, lons, orog = _region_inputs()
+    monkeypatch.setattr(hh, "_REGIONS", _TEST_REGIONS)
+    monkeypatch.setattr(hh, "_open_era5_orog", lambda cfg: orog * 0.0)
+    regions = diag._compute_regions(
+        {"ERA5": d}, {}, "ERA5", [], lats, lons, np.ones((4, 6)))
+    assert [r["key"] for r in regions] == ["box"]
+
+
+def test_era5_orog_opener(tmp_path):
+    from feather.diag._extremes_obs import _open_era5_orog
+
+    lon = np.array([-90.0, 0.0, 90.0, 180.0])
+    da = xr.DataArray(np.arange(8.0).reshape(2, 4), dims=("latitude", "longitude"),
+                      coords={"latitude": [-10.0, 10.0], "longitude": lon},
+                      name="orog")
+    da.to_dataset().to_netcdf(tmp_path / "orog.nc")
+    cfg = _make_config(tmp_path)
+    assert _open_era5_orog(cfg) is None
+    cfg.obs_datasets["ERA5_OROG"] = {"path": str(tmp_path),
+                                     "variables": {"orog": "orog.nc"}}
+    out = _open_era5_orog(cfg)
+    assert out.dims == ("lat", "lon")
+    np.testing.assert_allclose(out.lon.values, [0.0, 90.0, 180.0, 270.0])
