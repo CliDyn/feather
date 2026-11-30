@@ -651,3 +651,62 @@ def test_era5_orog_opener(tmp_path):
     out = _open_era5_orog(cfg)
     assert out.dims == ("lat", "lon")
     np.testing.assert_allclose(out.lon.values, [0.0, 90.0, 180.0, 270.0])
+
+
+# ── Duplicate CMIP6 names / short year axes ──────────────────────────────────
+
+def _drs(root, inst, model, member, var="tasmax"):
+    d = (root / "CMIP" / inst / model / "historical" / member / "day" / var
+         / "gr" / "v1")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{var}.nc").touch()
+
+
+def test_discovery_keeps_one_entry_per_model_preferring_member(tmp_path):
+    from feather.data.cmip6_nc_loader import discover_daily_models
+
+    root = tmp_path / "CMIP6"
+    # E3SM-1-0-like: preferred member under one institution, another
+    # member under a second institution (listed first alphabetically or not).
+    _drs(root, "E3SM-Project", "M1", "r1i1p1f1")
+    _drs(root, "UCSB", "M1", "r1i2p2f1")
+    _drs(root, "AAA", "M2", "r1i2p2f1")
+    _drs(root, "ZZZ", "M2", "r1i1p1f1")
+    # UKESM1-0-LL-like: neither is the preferred member → keep the first.
+    _drs(root, "MOHC", "M3", "r1i1p1f2")
+    _drs(root, "NIMS-KMA", "M3", "r13i1p1f2")
+
+    found = discover_daily_models(root, experiment="historical", table="day",
+                                  variable="tasmax", member="r1i1p1f1")
+    by_name = {m.name: (m.institution, m.variant) for m in found}
+    assert len(found) == len(by_name) == 3
+    assert by_name["M1"] == ("E3SM-Project", "r1i1p1f1")
+    assert by_name["M2"] == ("ZZZ", "r1i1p1f1")
+    assert by_name["M3"] == ("MOHC", "r1i1p1f2")
+
+
+class _PerModelLoader:
+    def __init__(self, data):
+        self._data = data
+
+    def load_var(self, model, variable, *, table=None, period=None, time_mean=False):
+        if variable == "sftlf":
+            raise FileNotFoundError("no sftlf")
+        da = self._data[model]
+        if period:
+            da = da.sel(time=slice(period[0], period[1]))
+        return da
+
+
+def test_model_with_short_year_axis_is_skipped(diag, caplog):
+    full = _make_daily_tasmax()
+    short = full.sel(time=slice("1980", "1982"))
+    diag.model_loader = _PerModelLoader(
+        {"ERA5": full, "ModelA": full, "ModelB": short})
+    with caplog.at_level("WARNING"):
+        results = diag.compute()
+    assert results["models"] == ["ModelA"]
+    assert "ModelB" not in results["trend_d"]
+    for region in results["regions"]:
+        assert set(region["model_series"]) == {"ModelA"}
+    assert "do not match the reference" in caplog.text

@@ -99,6 +99,21 @@ def discover_daily_models(
         institution = exp_dir.parent.parent.name
         var_dir = exp_dir / mem / table / variable
         grid = _pd.select_grid(var_dir) or ""
+        # The same source_id can be filed under several institutions (E3SM-1-0:
+        # E3SM-Project r1i1p1f1 1850-2014 and UCSB r1i2p2f1 1970-1999).  Models
+        # are keyed by name downstream (loader configs, checkpoints), so keep
+        # one: the preferred *member* if any entry has it, else the first.
+        prev = next((i for i, m in enumerate(found) if m.name == model), None)
+        if prev is not None:
+            if found[prev].variant == member or mem != member:
+                logger.info("CMIP6 discovery: %s also under %s (%s) — keeping "
+                            "%s (%s)", model, institution, mem,
+                            found[prev].institution, found[prev].variant)
+                continue
+            logger.info("CMIP6 discovery: %s under %s (%s) replaces %s (%s)",
+                        model, institution, mem, found[prev].institution,
+                        found[prev].variant)
+            del found[prev]
         found.append(ModelConfig(
             name=model,
             institution=institution,

@@ -371,6 +371,27 @@ class HeatwaveHotspotsDiag(DiagnosticBase):
         ref_model = obs_ref_model_name(self.config)
         if ref_model not in d_common:  # ERA5 not loaded — fall back to first
             ref_model = next(iter(d_common))
+        # A model whose yearly series does not cover the reference years
+        # (e.g. a CMIP6 run that ends in 1999) would break the regional
+        # series and bias its trend; leave it out everywhere.
+        ref_years = np.asarray(d_common[ref_model]["year"])
+        for label, fields, extra in (
+            ("model", d_common, (trend_d, trend_d_pval, trend_lower)),
+            ("CMIP6", cmip6_d_common, (cmip6_trend_d,)),
+        ):
+            for m in list(fields):
+                years = np.asarray(fields[m]["year"])
+                if np.array_equal(years, ref_years):
+                    continue
+                logger.warning(
+                    "  %s %s: years %s–%s (%d) do not match the reference "
+                    "%s–%s (%d) — skipped", label, m,
+                    years.min() if years.size else "?",
+                    years.max() if years.size else "?", years.size,
+                    ref_years.min(), ref_years.max(), ref_years.size)
+                fields.pop(m)
+                for d in extra:
+                    d.pop(m, None)
         models = [m for m in d_common if m != ref_model]
 
         # Per-region observed/model trends and bootstrap CIs (+ CMIP6 series).
