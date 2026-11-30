@@ -5,15 +5,23 @@
 Scans ``{output_dir}/figures/`` and ``{output_dir}/analysis/``, renders
 Jinja2 templates, and writes a self-contained static HTML site to
 ``{output_dir}/site/``.
+
+Figures from further output directories (``extra_outputs``) can be merged
+into the same site, and a disclaimer written in a small Markdown subset
+(``disclaimer``) is shown in full on the overview page and as a banner on
+every diagnostic page.
 """
 
+import html
 import json
 import logging
+import re
 import shutil
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
+from markupsafe import Markup
 
 from feather.config import FeatherConfig
 
@@ -65,6 +73,70 @@ def _load_json(path: Path) -> dict[str, Any]:
         return {}
 
 
+def _inline_markdown(text: str) -> str:
+    """Escape *text* and render ``**bold**``, ``*italic*`` and ``code``."""
+    out = html.escape(text, quote=False)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+    out = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", out)
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    return out
+
+
+def render_disclaimer(text: str) -> tuple[str, Markup]:
+    """Render a disclaimer written in a small Markdown subset.
+
+    Supported: a ``# Title`` line (returned separately), ``## Heading``,
+    paragraphs separated by blank lines (consecutive lines are joined),
+    ``- item`` / ``* item`` bullet lists, and ``**bold**``, ``*italic*``,
+    ```code``` inline.  Everything else is escaped, so the file cannot
+    inject HTML.
+
+    Returns
+    -------
+    (title, body_html)
+        *title* is ``""`` when the text has no ``# `` line.
+    """
+    title = ""
+    parts: list[str] = []
+    para: list[str] = []
+    items: list[str] = []
+
+    def flush() -> None:
+        if para:
+            parts.append(f"<p>{_inline_markdown(' '.join(para))}</p>")
+            para.clear()
+        if items:
+            lis = "".join(f"<li>{_inline_markdown(i)}</li>" for i in items)
+            parts.append(f"<ul>{lis}</ul>")
+            items.clear()
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            flush()
+        elif line.startswith("## "):
+            flush()
+            parts.append(f"<h3>{_inline_markdown(line[3:].strip())}</h3>")
+        elif line.startswith("# "):
+            flush()
+            if not title:
+                title = line[2:].strip()
+            else:
+                parts.append(f"<h3>{_inline_markdown(line[2:].strip())}</h3>")
+        elif line[:2] in ("- ", "* "):
+            if para:
+                flush()
+            items.append(line[2:].strip())
+        elif items and raw[:1].isspace():
+            items[-1] += " " + line  # continuation of a bullet
+        else:
+            if items:
+                flush()
+            para.append(line)
+    flush()
+    return title, Markup("\n".join(parts))
+
+
 class SiteGenerator:
     """Build a static HTML site from diagnostic output.
 
@@ -72,14 +144,50 @@ class SiteGenerator:
     ----------
     config : FeatherConfig
         Feather configuration (for output paths and website settings).
+    no_llm : bool
+        Leave out all LLM-generated text.
+    extra_outputs : list of path, optional
+        Further feather output directories whose ``figures/`` and
+        ``analysis/`` are merged into the site.  When a diagnostic exists
+        in several sources, the first one (``config.output_dir`` first)
+        wins.  Defaults to ``config.website["extra_outputs"]``.
+    disclaimer : path, optional
+        Markdown file (see :func:`render_disclaimer`) shown on every page.
+        Defaults to ``config.website["disclaimer_file"]``.
+    site_dir : path, optional
+        Where to write the site (it is deleted and rebuilt).  Defaults to
+        ``config.website["site_dir"]``, else ``{output_dir}/site``.
     """
 
-    def __init__(self, config: FeatherConfig, *, no_llm: bool = False) -> None:
+    def __init__(
+        self,
+        config: FeatherConfig,
+        *,
+        no_llm: bool = False,
+        extra_outputs: list[str | Path] | None = None,
+        disclaimer: str | Path | None = None,
+        site_dir: str | Path | None = None,
+    ) -> None:
         self.config = config
         self.no_llm = no_llm
+        ws = config.website or {}
         self.figures_dir = Path(config.output_dir) / "figures"
         self.analysis_dir = Path(config.output_dir) / "analysis"
-        self.site_dir = Path(config.output_dir) / "site"
+        self.site_dir = Path(
+            site_dir or ws.get("site_dir") or Path(config.output_dir) / "site"
+        )
+        if extra_outputs is None:
+            extra_outputs = ws.get("extra_outputs") or []
+        self.sources: list[tuple[Path, Path]] = [
+            (self.figures_dir, self.analysis_dir)
+        ] + [
+            (Path(d) / "figures", Path(d) / "analysis") for d in extra_outputs
+        ]
+        self.disclaimer_path = (
+            Path(disclaimer) if disclaimer
+            else Path(ws["disclaimer_file"]) if ws.get("disclaimer_file")
+            else None
+        )
 
         template_dir = Path(__file__).parent / "templates"
         self.env = Environment(
@@ -126,16 +234,41 @@ class SiteGenerator:
         """
         registry = self._get_registry_info()
         diagnostics = []
+        seen: dict[str, Path] = {}
 
-        if not self.figures_dir.is_dir():
-            logger.warning("No figures directory: %s", self.figures_dir)
+        for figures_dir, analysis_dir in self.sources:
+            diagnostics.extend(
+                self._collect_source(
+                    figures_dir, analysis_dir, registry, seen
+                )
+            )
+        return diagnostics
+
+    def _collect_source(
+        self,
+        figures_dir: Path,
+        analysis_dir: Path,
+        registry: dict[str, dict[str, Any]],
+        seen: dict[str, Path],
+    ) -> list[dict[str, Any]]:
+        """Collect the diagnostics of one output directory."""
+        diagnostics: list[dict[str, Any]] = []
+        if not figures_dir.is_dir():
+            logger.warning("No figures directory: %s", figures_dir)
             return diagnostics
 
-        for diag_dir in sorted(self.figures_dir.iterdir()):
+        for diag_dir in sorted(figures_dir.iterdir()):
             if not diag_dir.is_dir():
                 continue
 
             name = diag_dir.name
+            if name in seen:
+                if any(diag_dir.glob("*.png")):
+                    logger.warning(
+                        "Diagnostic %r in %s already taken from %s; skipped",
+                        name, figures_dir, seen[name],
+                    )
+                continue
             reg = registry.get(name, {})
 
             pngs = sorted(diag_dir.glob("*.png"))
@@ -157,7 +290,7 @@ class SiteGenerator:
                     analysis = {}
                 else:
                     analysis_path = (
-                        self.analysis_dir / name / f"{stem}_analysis.json"
+                        analysis_dir / name / f"{stem}_analysis.json"
                     )
                     analysis = (
                         _load_json(analysis_path)
@@ -180,7 +313,7 @@ class SiteGenerator:
             if self.no_llm:
                 synthesis = {}
             else:
-                synth_path = self.analysis_dir / name / "synthesis.json"
+                synth_path = analysis_dir / name / "synthesis.json"
                 synthesis = (
                     _load_json(synth_path) if synth_path.exists() else {}
                 )
@@ -213,9 +346,11 @@ class SiteGenerator:
             # Determine group: registry > first figure metadata > "other"
             group = reg.get("group") or first_meta_group or "other"
 
+            seen[name] = figures_dir
             diagnostics.append(
                 {
                     "name": name,
+                    "figures_dir": diag_dir,
                     "title": reg.get("title", _humanize(name)),
                     "group": group,
                     "figures": figures,
@@ -287,6 +422,11 @@ class SiteGenerator:
         # Prepare output directory
         site_dir = self.site_dir
         if site_dir.exists():
+            if any(site_dir.iterdir()) and not (site_dir / "index.html").exists():
+                raise FileExistsError(
+                    f"Refusing to replace {site_dir}: it is not empty and "
+                    "holds no index.html, so it does not look like a site"
+                )
             shutil.rmtree(site_dir)
         site_dir.mkdir(parents=True, exist_ok=True)
 
@@ -302,7 +442,7 @@ class SiteGenerator:
         figures_dst = site_dir / "figures"
         figures_dst.mkdir(parents=True, exist_ok=True)
         for diag in diagnostics:
-            diag_fig_src = self.figures_dir / diag["name"]
+            diag_fig_src = diag["figures_dir"]
             diag_fig_dst = figures_dst / diag["name"]
             diag_fig_dst.mkdir(parents=True, exist_ok=True)
             for fig in diag["figures"]:
@@ -338,7 +478,15 @@ class SiteGenerator:
             "site_title": site_title,
             "site_subtitle": site_subtitle,
             "no_llm": self.no_llm,
+            "disclaimer_title": "",
+            "disclaimer_html": "",
         }
+        if self.disclaimer_path is not None:
+            title, body = render_disclaimer(
+                self.disclaimer_path.read_text(encoding="utf-8")
+            )
+            base_ctx["disclaimer_title"] = title or "Disclaimer"
+            base_ctx["disclaimer_html"] = body
 
         # Render index.html
         index_tpl = self.env.get_template("index.html")

@@ -3,7 +3,15 @@
 {% block title %}{{ site_title }} — Overview{% endblock %}
 {% block nav_index_active %}active{% endblock %}
 
+{% block disclaimer_banner %}{% endblock %}
+
 {% block content %}
+{% if disclaimer_html %}
+<section id="disclaimer" class="disclaimer-box" role="note">
+    <h2>{{ disclaimer_title }}</h2>
+    {{ disclaimer_html }}
+</section>
+{% endif %}
 <div class="page-header">
     <h1>Diagnostic Dashboard</h1>
     <div class="meta">
