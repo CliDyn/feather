@@ -58,6 +58,7 @@ import feather.diag.added_value  # noqa: F401
 import feather.diag.tropical_nights  # noqa: F401
 import feather.diag.heatwave  # noqa: F401
 import feather.diag.heatwave_hotspots  # noqa: F401
+import feather.diag.heatwave_hotspots_change  # noqa: F401
 import feather.diag.tropical_nights_change  # noqa: F401
 import feather.diag.heatwave_change  # noqa: F401
 import feather.diag.temp_extremes_change  # noqa: F401

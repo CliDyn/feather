@@ -1,0 +1,305 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# EERIE 10-member heatwave hotspots — climate-change signal (SSP2-4.5).
+#
+# Diagnostic `heatwave_hotspots_change`: change of the 20-year mean yearly
+# tail width D = P99 − P87.5 of daily tasmax (and of P99, P87.5), 2031–2050
+# minus 1981–2000, plus the linear trend of D over 2015–2050.  Same members,
+# regions, common 0.25° grid and output directory as
+# `eerie_all_members_extremes.yaml`, so the 1980–2014 yearly percentile
+# caches of `heatwave_hotspots` are reused (1981–2000 is taken from them).
+#
+# Daily tasmax, SSP2-4.5 (checked 2026-11-30):
+#   IFS-FESOM2-SR r1          CMOR 2015–2050             change maps + series
+#   IFS-NEMO-ER r1/r2/r3      CMOR (AWI copy) 2015–2050  change maps + series
+#   ICON-ESM-ER r1            CMOR 2015–2050             change maps + series
+#   IFS-FESOM2-SR r2          kerchunk 2015–2030         time series only
+#   ICON-ESM-ER r2/r3         kerchunk remap025 2015–2030  time series only
+#   IFS-FESOM2-SR r3          no SSP run                 reference only
+#   HadGEM3-GC5               no daily tasmax at all     skipped
+# ERA5 (reference): 1980–2023 (obs_end_year) in the time series.
+#
+# Run (compute node):
+#   feather --config configs/eerie_10_mems_hotspots_change.yaml \
+#           --steps diagnostics --diagnostics heatwave_hotspots_change \
+#           --variables tasmax --save-netcdf -v
+# ─────────────────────────────────────────────────────────────────────────────
+
+project:
+  name: "EERIE"
+  description: "EERIE 10-member heatwave hotspots: SSP2-4.5 change of the extreme-heat tail width"
+  experiment: "hist-1950"
+  # Period of the historical percentile caches shared with heatwave_hotspots.
+  period: ["1980", "2014"]
+  resolution: "high-resolution (~10-20 km atm, ~5-10 km ocean)"
+  comparison_type: "multi_model"
+  comparison_description: >-
+    SSP2-4.5 climate-change signal (2031-2050 minus 1981-2000) of the
+    extreme-heat tail width (yearly 99th minus 87.5th percentile of daily
+    tasmax) and of both percentiles over land, plus the 2015-2050 trend of
+    the tail width, for the EERIE models summarised per model family
+    (IFS-FESOM2-SR: 1 member, IFS-NEMO-ER: 3, ICON-ESM-ER: 1 cover both
+    windows; IFS-FESOM2-SR r2 and ICON-ESM-ER r2/r3 reach 2030 and appear in
+    the time series only), compared with the daily CMIP6 multi-model mean of
+    the models with daily tasmax in historical and ssp245. ERA5 is the
+    reference for 1981-2000 and in the time series to 2023.
+  extremes_obs_reference: "ERA5"
+  ensemble_mode: per_family
+
+  heatwave_hotspots_change:
+    trend_period: ["2015", "2050"]
+
+  climate_change:
+    reference_period: ["1981", "2000"]
+    future_period:    ["2031", "2050"]
+    ssp_load_period:  ["2015", "2050"]
+    obs_end_year:     "2023"
+    # SSP2-4.5 loaders (same blocks as eerie_all_members_indices.yaml).  The
+    # historical side comes from the flat `models` below.
+    models:
+      IFS-FESOM2-SR:
+        future_experiment:  highres-future-ssp245
+        future_data_source: cmor
+      IFS-FESOM2-SR-r2:
+        future_data_source: kerchunk_native
+        future_data_root:   /work/bm1344/AWI/EERIE/kerchunks_patched/IFS-FESOM2/ssp245
+        future_only_to:     "2030"
+      IFS-NEMO-ER:
+        future_experiment:  highres-future-ssp245
+        future_data_source: cmor
+        future_data_root:   /work/bm1344/AWI/EERIE/BSC/IFS-NEMO-ER
+      IFS-NEMO-ER-r2:
+        future_experiment:  highres-future-ssp245
+        future_data_source: cmor
+        future_data_root:   /work/bm1344/AWI/EERIE/BSC/IFS-NEMO-ER
+      IFS-NEMO-ER-r3:
+        future_experiment:  highres-future-ssp245
+        future_data_source: cmor
+        future_data_root:   /work/bm1344/AWI/EERIE/BSC/IFS-NEMO-ER
+      ICON-ESM-ER:
+        future_experiment:  highres-future-ssp245
+        future_data_source: cmor
+      ICON-ESM-ER-r2:
+        future_data_source: icon_kerchunk
+        future_data_root:   /work/bm1344/DKRZ/kerchunks_batched/ICON/phase2/highres-future-ssp245/v20240618
+        future_only_to:     "2030"
+      ICON-ESM-ER-r3:
+        future_data_source: icon_kerchunk
+        future_data_root:   /work/bm1344/DKRZ/kerchunks_batched/ICON/phase2/highres-future-ssp245/v20240618
+        future_only_to:     "2030"
+
+# Global default source for the flat-model diagnostics.
+data_source:
+  type: "cmor"
+  root: "/work/bm1344/DKRZ/CMOR/EERIE/HighResMIP"
+
+# Flat models: ERA5 (reference) + the 10 EERIE members.
+# Members lacking daily tasmax (HadGEM3-GC5) are skipped gracefully.
+models:
+  ERA5:
+    institution: ECMWF
+    experiment: era5
+    variant: r1i1p1f1
+    data_root: "/work/bm1344/AWI/OBS/era5_derived/CMOR/ECMWF/ERA5"
+    grids:
+      sfc: latlon
+    color: "#000000"
+
+  IFS-FESOM2-SR:
+    institution: AWI
+    family: IFS-FESOM2-SR
+    experiment: hist-1950
+    variant: r1i1p1f1
+    grids:
+      sfc: latlon
+    color: "#1f77b4"
+
+  # IFS-FESOM2-SR run2/run3 — daily tasmax via kerchunk parquet (r2 SSP to 2030
+  # in climate_change.models; r3 has no SSP run).
+  IFS-FESOM2-SR-r2:
+    institution: AWI
+    family: IFS-FESOM2-SR
+    experiment: hist-1950
+    variant: r2i1p1f1
+    data_source_type: "kerchunk_parquet"
+    data_root: "/work/bm1344/AWI/EERIE/kerchunks_patched/IFS-FESOM2/hist-1950"
+    grids:
+      sfc: latlon
+    color: "#5aabdf"
+
+  IFS-FESOM2-SR-r3:
+    institution: AWI
+    family: IFS-FESOM2-SR
+    experiment: hist-1950
+    variant: r3i1p1f1
+    data_source_type: "kerchunk_parquet"
+    data_root: "/work/bm1344/AWI/EERIE/kerchunks_patched/IFS-FESOM2/hist-1950"
+    grids:
+      sfc: latlon
+    color: "#9fcfe8"
+
+  IFS-NEMO-ER:
+    institution: BSC
+    family: IFS-NEMO-ER
+    experiment: hist-1950
+    variant: r1i1p1f1
+    data_root: "/work/bm1344/AWI/EERIE/BSC/IFS-NEMO-ER"
+    grids:
+      sfc: latlon
+    color: "#ff7f0e"
+
+  # IFS-NEMO-ER run2/run3 — hist-1975 (CMOR); data root also holds the SSP2-4.5
+  # future, so a future window can be added later without moving data.
+  IFS-NEMO-ER-r2:
+    institution: BSC
+    family: IFS-NEMO-ER
+    experiment: hist-1975
+    variant: r2i1p1f1
+    data_root: "/work/bm1344/AWI/EERIE/BSC/IFS-NEMO-ER"
+    grids:
+      sfc: latlon
+    color: "#e07b00"
+
+  IFS-NEMO-ER-r3:
+    institution: BSC
+    family: IFS-NEMO-ER
+    experiment: hist-1975
+    variant: r3i1p1f1
+    data_root: "/work/bm1344/AWI/EERIE/BSC/IFS-NEMO-ER"
+    grids:
+      sfc: latlon
+    color: "#a85800"
+
+  ICON-ESM-ER:
+    institution: MPI-M
+    family: ICON-ESM-ER
+    experiment: hist-1950
+    variant: r1i1p1f1
+    grids:
+      sfc: latlon
+    color: "#2ca02c"
+
+  # r2/r3 are not CMOR'd: daily stores from the gr025 kerchunk references.
+  # r2's daily maximum exists only on the native grid and is regridded on
+  # the fly (see feather/data/icon_kerchunk_loader.py).
+  ICON-ESM-ER-r2:
+    institution: MPI-M
+    family: ICON-ESM-ER
+    experiment: hist-1950
+    variant: r2i1p1f1
+    data_source_type: "icon_kerchunk"
+    data_root: "/work/bm1344/DKRZ/kerchunks_batched/ICON/phase2/hist-1950/v20240618"
+    member: 2
+    grids:
+      sfc: latlon
+    color: "#66c266"
+
+  ICON-ESM-ER-r3:
+    institution: MPI-M
+    family: ICON-ESM-ER
+    experiment: hist-1950
+    variant: r3i1p1f1
+    data_source_type: "icon_kerchunk"
+    data_root: "/work/bm1344/DKRZ/kerchunks_batched/ICON/phase2/hist-1950/v20240618"
+    member: 3
+    grids:
+      sfc: latlon
+    color: "#a0dba0"
+
+  # HadGEM3-GC5: neither the EERIE-N640-ORCA12 run (…/AWI/EERIE/MOHC/…, only
+  # Amon/psl) nor the GC5E-HH run (/work/bm1344/DKRZ/MOHC/HadGEM3-GC5E-HH/,
+  # day/ has tas/pr/psl/ua/uas/vas but no tasmax) publishes *daily* tasmax.
+  # Kept for completeness of the 10-member set; skipped with a warning.
+  HadGEM3-GC5:
+    institution: MOHC
+    family: HadGEM3-GC5
+    experiment: eerie-historical
+    variant: r1i1p1f1
+    data_root: "/work/bm1344/AWI/EERIE/MOHC/HadGEM3-GC5-EERIE-N640-ORCA12"
+    grid_label: "gr1"
+    grids:
+      sfc: latlon
+    color: "#d62728"
+
+obs_root: "/work/bm1344/AWI/OBS"
+obs_datasets:
+  # Derived ERA5 monthly tasmin/tasmax (monthly mean of daily extremes), K.
+  ERA5_TMINMAX:
+    path: "/work/bm1344/AWI/OBS/era5_derived/mon"
+    variables:
+      tasmin: "ERA5_tasmin_daymin_mon_1980-2023.nc"
+      tasmax: "ERA5_tasmax_daymax_mon_1980-2023.nc"
+  # ERA5 land-sea mask (sftlf, %) — used to land-mask the common-grid fields.
+  ERA5_SFTLF:
+    path: "/work/bm1344/AWI/OBS/era5_derived/CMOR/ECMWF/ERA5/era5/r1i1p1f1/fx/sftlf/gr/v1"
+    variables:
+      sftlf: "sftlf_fx_ERA5_era5_r1i1p1f1_gr.nc"
+  # ERA5 surface altitude (orog, m; scripts/era5_derive_orog.sh) — elevation
+  # filter of the glaciated heatwave_hotspots regions (`min_elev`).
+  ERA5_OROG:
+    path: "/work/bm1344/AWI/OBS/era5_derived/CMOR/ECMWF/ERA5/era5/r1i1p1f1/fx/orog/gr/v1"
+    variables:
+      orog: "orog_fx_ERA5_era5_r1i1p1f1_gr.nc"
+
+# Monthly-zarr CMIP6 benchmark stays off (this diagnostic needs *daily* data).
+cmip6:
+  enabled: false
+
+# Daily CMIP6 envelope — read straight from the DKRZ CMIP6 DRS NetCDF tree
+# (/work/ik1017/CMIP6/data/CMIP6/CMIP/.../historical/r1i1p1f1/day/tasmax/),
+# no zarr cache required.  The diagnostic auto-discovers every model that
+# publishes daily tasmax (one member each), computes yearly P99/P87.5, and
+# caches each model's percentiles to NetCDF (cmip6_{model}_percs_*.nc) so
+# re-runs skip the heavy daily recompute.  Shown as a grey min–max envelope
+# + dashed MMM on the regional time series / box-whisker, plus three extra
+# maps (CMIP6 MMM trend, ERA5−CMIP6 discrepancy, EERIE-mean−CMIP6 MMM).
+cmip6_daily:
+  enabled: true
+  root: "/work/ik1017/CMIP6/data/CMIP6"
+  experiment: "historical"
+  # Change signal: models whose member has day/tasmax in historical AND this
+  # experiment (32 models, 2026-11-30; CAMS-CSM1-0 only via r2i1p1f1).  The
+  # reference panels also use the other historical models (47 + CAMS-CSM1-0).
+  future_experiment: "ssp245"
+  table: "day"
+  member: "r1i1p1f1"
+  models: auto            # auto-discover all models with day/tasmax
+  label: "CMIP6"
+  # exclude: []           # optional list of source_id names to skip
+  # max_models: 40        # optional cap for staged runs
+
+dask:
+  n_workers: 8
+  memory_limit: "16GB"
+
+nereus:
+  projection: "rob"
+  resolution: 0.25
+  influence_radius: 80000
+  method: "linear"
+
+output_dir: "/work/bm1344/AWI/EERIE/output_eerie_10_mems_temp_extremes"
+
+llm:
+  figure_analysis:
+    provider: "vertex"
+    model: "gemini-2.5-flash"
+    api_key_env: "VERTEX_API_KEY"
+    thinking_budget: 8192
+    max_retries: 3
+    retry_delay: 10
+    skip_existing: true
+
+report:
+  model: "gpt-5.2-2025-12-11"
+  max_tokens: 65536
+  temperature: 0.3
+  api_key_env: "OPENAI_API_KEY"
+  n_highlights: 10
+
+website:
+  title: "Feather — EERIE 10-Member Heatwave Hotspots"
+  subtitle: "Extreme-heat tail-widening (99th − 87.5th pctile tasmax) vs ERA5 (1980–2014)"
+  group_order:
+    - extremes
+  group_labels:
+    extremes: "Extreme Events"

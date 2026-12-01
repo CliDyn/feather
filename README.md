@@ -121,6 +121,12 @@ feather --config configs/eerie_all_members_extremes.yaml \
         --steps diagnostics \
         --diagnostics heatwave_hotspots --variables tasmax -v
 
+# Heatwave hotspots — SSP2-4.5 change of the tail width (2031–2050 minus
+# 1981–2000) + D trend 2015–2050; reuses the heatwave_hotspots caches
+feather --config configs/eerie_10_mems_hotspots_change.yaml \
+        --steps diagnostics \
+        --diagnostics heatwave_hotspots_change --variables tasmax --save-netcdf -v
+
 # EERIE daily precipitation extremes (ETCCDI) — 10 members vs daily CMIP6,
 # ERA5 and MSWEP; present day + SSP2-4.5 change (derive the daily obs first,
 # see "Daily precipitation extremes" below)
@@ -305,7 +311,7 @@ print(result)
 
 ## Available diagnostics
 
-Feather provides 26 registered diagnostics across atmosphere, ocean, cryosphere, extremes, cross-domain evaluation, and model intercomparison:
+Feather provides 32 registered diagnostics across atmosphere, ocean, cryosphere, extremes, cross-domain evaluation, and model intercomparison:
 
 ### Atmosphere
 
@@ -341,6 +347,7 @@ Feather provides 26 registered diagnostics across atmosphere, ocean, cryosphere,
 | `heatwave` | `HeatwaveDiag` | Berkeley Earth Land TMAX | Five TX90 heatwave indices (HWN, HWF, HWD, HWM, HWA): climatological maps + annual time series; TMAX bias map |
 | `heatwave_change` | `HeatwaveChangeDiag` | Berkeley Earth Land TMAX | Climate change signal in five TX90 heatwave indices under SSP2-4.5: [Reference \| Future \| Change] maps per model per index, land-mean time series hist+SSP stitched, mean Tmax bias map |
 | `heatwave_hotspots` | `HeatwaveHotspotsDiag` | ERA5 (derived daily tasmax) | Extreme-heat tail-widening (trend in yearly 99th − 87.5th percentile of daily tasmax, °C/decade): global trend maps per model with significance stippling and region boxes, regional box-and-whisker, PDF/CDF discrepancy panels (PNAS Fig 2–4) |
+| `heatwave_hotspots_change` | `HeatwaveHotspotsChangeDiag` | ERA5 (derived daily tasmax, to 2023) | SSP2-4.5 change of the tail width `D = P99 − P87.5` (and of P99, P87.5), 2031–2050 minus 1981–2000, and the `D` trend 2015–2050: change maps per member and per family + daily CMIP6 MMM (32 models) with significance stippling, family − CMIP6, reference-period map vs ERA5, regional changes and 1981–2050 regional time series over the 20 regions, ΔD distribution over land |
 | `precip_extremes` | `PrecipExtremesDiag` | ERA5 + MSWEP v2.8 (daily, derived to 0.25°) | Nine ETCCDI daily-precipitation indices (R1mm, R10mm, R20mm, PRCPTOT, SDII, R95p, R99p, Rx1day, Rx5day): reference climatology per model family + daily CMIP6 MMM + obs, SSP2-4.5 change maps, EERIE − CMIP6 difference, bias maps vs each obs dataset, global-mean time series |
 | `temp_extremes_change` | `TempExtremesChangeDiag` | — (model change signal) | Climate change signal in mean daily `tasmin` **and** `tasmax` under SSP2-4.5, annual + four seasons (DJF/MAM/JJA/SON): [Reference \| Future \| Change] maps per model + stitched global-mean time series, per variable |
 | `temp_extremes_indices` | `TempExtremesIndicesDiag` | ERA5 (daily tasmax/tasmin, derived to 0.25°) | Fourteen ETCCDI daily-temperature indices over land (TXx, TNx, TXn, TNn, DTR, FD, ID, TX10p, TX90p, TN10p, TN90p, WSDI, CSDI, GSL): reference climatology per model family + daily CMIP6 MMM + ERA5, SSP2-4.5 change maps, EERIE − CMIP6 difference, bias maps vs ERA5, land-mean time series |
@@ -382,12 +389,12 @@ It reuses the multi-backend loader factory of the other `*_change` diagnostics, 
 The **Heatwave Hotspots diagnostic** (`heatwave_hotspots`) reproduces Figures 2–4 of Sambartusek, Kornhuber et al. (2024, PNAS, [doi:10.1073/pnas.2411258121](https://www.pnas.org/doi/10.1073/pnas.2411258121)) — "A global emergence of regional heatwave hotspots". The core metric is **tail-widening**: at each land grid point and each year it computes the 99th and 87.5th percentiles of *daily* tasmax, forms the yearly tail width `D = P99 − P87.5`, and takes the linear trend of `D` over the analysis period (°C/decade). A positive trend means the hot tail is widening faster than the bulk of the warm-season distribution — the heatwave-hotspot signature. All fields are regridded to a common 0.25° grid (per-grid interpolator cache), land-masked (>25 %), and masked grey where the P87.5 trend is negative. Five figures are produced:
 
 - **Trend map** (`heatwave_hotspots_trend_map`) — global `D`-trend map per model on Robinson projection, with parametric OLS slope t-test stippling for significance and the ten study-region boxes overlaid.
-- **Region trend maps** (`heatwave_hotspots_regions`) — zoomed PlateCarree panels for the ten heatwave-hotspot regions (Europe, China, Argentina, Oman, Australia, Japan, Arctic, NW Canada, N Africa, Siberia).
+- **Regional time series** (`heatwave_hotspots_regions`) — yearly `D` per region: the ten regions of the paper (Europe, China, Argentina, Oman, Australia, Japan, Arctic, NW Canada, N Africa, Siberia) and ten added ones (European Alps ≥ 1500 m, High Mountain Asia + Tarim, High Mountain Asia ≥ 3000 m, Alaska–Yukon ranges ≥ 1000 m, Kilimanjaro–Mt Kenya ≥ 2000 m, Philippines, Southern Africa, Congo Basin, La Plata Basin, Amazon). In the regions with a height (`min_elev`), only land cells whose ERA5 surface altitude reaches it count — the same cells for ERA5, the models and CMIP6. The thresholds are set on ERA5's smooth 0.25° orography (Kilimanjaro ≈ 2100 m). The orography comes from `obs_datasets.ERA5_OROG`, made by `scripts/era5_derive_orog.sh`; without it, those regions are skipped with a warning.
 - **Box-and-whisker** (`heatwave_hotspots_boxwhisker`) — regional `D`-trend distributions per region with bootstrap (10 000-sample) confidence intervals on the regional area-weighted mean.
 - **Discrepancy** (`heatwave_hotspots_discrepancy`) — model-minus-reference cumulative-difference panels highlighting where each model over/under-represents the tail-widening signal.
 - **PDF** (`heatwave_hotspots_pdf`) — area-weighted probability density of the `D`-trend across land, model vs ERA5.
 
-The reference is ERA5 (the derived daily tasmax CMOR tree); the model ensemble is the EERIE high-resolution members. CMIP6 is **not** included in this first pass — daily tasmax is only on the DKRZ pool DRS (`/pool/data/CMIP6/.../day/tasmax/`), not in the zarr cache — but the config carries a stub for wiring in a yearly-percentile cache later. Per-model yearly-percentile fields are checkpointed to NetCDF in `{output_dir}/heatwave_hotspots/` so re-runs skip the heavy daily-percentile pass. Configuration lives in `configs/eerie_all_members_extremes.yaml`.
+The reference is ERA5 (the derived daily tasmax CMOR tree); the model ensemble is the EERIE high-resolution members. CMIP6 comes from daily tasmax on the DKRZ pool DRS (`/pool/data/CMIP6/.../day/tasmax/`, `cmip6_daily` config block, one member per model). Per-model yearly-percentile fields are checkpointed to NetCDF in `{output_dir}/heatwave_hotspots/` so re-runs skip the heavy daily-percentile pass. Configuration lives in `configs/eerie_all_members_extremes.yaml`.
 
 With `project.ensemble_mode: per_family` (set in that config: ICON-ESM-ER runs without a parameterised convection scheme, so its members are not pooled with the IFS runs) the figures that summarise the models as one ensemble are drawn per model family, and their ids gain a `_family` suffix:
 
@@ -404,6 +411,27 @@ Three multi-panel trend-map figures are drawn in both modes, every panel masked 
 - `heatwave_hotspots_trend_diff_family` — the ERA5 trend (own scale), then each family mean minus ERA5 and the CMIP6 MMM minus ERA5 on one difference scale, with mean difference, RMSE, t-test, variance ratio and pattern correlation per panel.
 
 The trend map and the CMIP6-only maps are unchanged. The per-model percentile caches are the same in both modes, so switching mode only replots.
+
+#### Heatwave hotspots: climate-change signal (`heatwave_hotspots_change`)
+
+The SSP2-4.5 change of the same tail width `D = P99 − P87.5` of daily tasmax: the mean over `climate_change.future_period` (2031–2050) minus the mean over `climate_change.reference_period` (1981–2000), for `D`, P99 and P87.5, plus the linear trend of `D` over `heatwave_hotspots_change.trend_period` (default `climate_change.ssp_load_period`, 2015–2050). It uses the regions, common grid and land mask of `heatwave_hotspots`, without the P87.5-trend mask. Configuration: `configs/eerie_10_mems_hotspots_change.yaml`.
+
+- **Members.** Change maps, family means and regional changes use the members that cover both windows (IFS-FESOM2-SR r1, IFS-NEMO-ER r1–r3, ICON-ESM-ER r1). Members whose SSP run ends in 2030 (`future_only_to`: IFS-FESOM2-SR r2, ICON-ESM-ER r2/r3) appear only in the time series; IFS-FESOM2-SR r3 (no SSP run) only in the reference panel.
+- **CMIP6.** The change uses the 32 models with daily tasmax for the same member in `historical` and `ssp245`; the reference panel also uses the other historical models (48 in all).
+- **ERA5.** The reference panel, and the regional time series to `climate_change.obs_end_year` (2023).
+- **Significance.** Members and family means: Welch t-test of the yearly values in the two windows, stippled where p ≥ 0.05. CMIP6 MMM: stippled where fewer than 2/3 of the models agree on the sign. Trend maps: OLS p-value (members, families) and sign agreement (CMIP6).
+
+Figures:
+
+- `heatwave_hotspots_change_{d,p99,p875}_members` — change per full member + CMIP6 MMM.
+- `heatwave_hotspots_change_{d,p99,p875}_family` — family means + CMIP6 MMM (top row), family mean − CMIP6 MMM (bottom row).
+- `heatwave_hotspots_change_reference` — ERA5 `D` 1981–2000, family − ERA5, CMIP6 MMM − ERA5.
+- `heatwave_hotspots_change_regions` — ΔD per region: member dots, family bars, CMIP6 box.
+- `heatwave_hotspots_change_regions_timeseries` — regional `D` 1981–2050, ERA5 to 2023.
+- `heatwave_hotspots_change_trend_members`, `heatwave_hotspots_change_trend_family` — `D` trend 2015–2050.
+- `heatwave_hotspots_change_pdf` — distribution of ΔD over land.
+
+The historical yearly percentiles are read from the `heatwave_hotspots` caches (same `output_dir`, `{model}_percs_1980_2014.nc`). New caches go into the same folder: `ssp245_{model}_percs_{y0}_{y1}.nc`, `cmip6_ssp245_{model}_percs_…`, and `ERA5_percs_2015_2023.nc`. Caches record the CMIP6 member (`variant`); a cache made from another member is recomputed, and a change-set member that differs from the one cached for the historical envelope gets its own `cmip6_{variant}_{model}_…` file. `--save-netcdf` writes `netcdf/heatwave_hotspots_change/hotspots_change_{ref}_{fut}.nc`.
 
 #### Daily precipitation extremes (`precip_extremes`)
 
@@ -656,6 +684,7 @@ Feather uses YAML configuration files. Sixteen configs are provided:
 | `configs/eerie_climchange_tn.yaml` | EERIE — IFS-FESOM2-SR (r1–r3) + ICON-ESM-ER, SSP2-4.5 TN signal | CMOR + kerchunk native | `multi_model` |
 | `configs/eerie_climchange_hw.yaml` | EERIE — IFS-FESOM2-SR (r1–r3) + ICON-ESM-ER, SSP2-4.5 heatwave signal | CMOR + kerchunk native | `multi_model` |
 | `configs/eerie_all_members_extremes.yaml` | EERIE — ERA5 + the 10 members (3×FESOM2 + 3×NEMO + 3×ICON incl. r2/r3 via `icon_kerchunk`; HadGEM3 has no daily tasmax and is skipped), heatwave-hotspot tail-widening (PNAS Fig 2–4), per-family summaries | CMOR + kerchunk parquet (ERA5 derived daily + EERIE day table) | `multi_model` |
+| `configs/eerie_10_mems_hotspots_change.yaml` | EERIE — same members, ERA5 and daily CMIP6 as above, SSP2-4.5 change of the heatwave-hotspot tail width (2031–2050 minus 1981–2000, `D` trend 2015–2050); same `output_dir`, so it reuses the 1980–2014 percentile caches | CMOR + kerchunk (EERIE day tables, hist + ssp245), DRS NetCDF (CMIP6 historical + ssp245), derived daily ERA5 | `multi_model` |
 | `configs/eerie_10_mems_precip_extremes.yaml` | EERIE — 10 members (3×FESOM2 + 3×NEMO + 3×ICON + HadGEM3-GC5E-HH), ETCCDI daily precipitation extremes, 1981–2000 + SSP2-4.5 2031–2050, vs daily CMIP6, ERA5 and MSWEP | CMOR + kerchunk (EERIE day tables), DRS NetCDF (CMIP6), derived daily obs | `multi_model` |
 | `configs/eerie_all_members_indices.yaml` | EERIE — ERA5 + 10 members (3×FESOM2 + 3×NEMO + 3×ICON + HadGEM3, which has no daily tasmax/tasmin), daily temperature extremes: tropical nights, heatwaves, `temp_extremes_change` and the 14 ETCCDI `temp_extremes_indices`, 1981–2000 + SSP2-4.5 2031–2050, vs ERA5 and daily CMIP6 | CMOR + kerchunk (EERIE day tables), DRS NetCDF (CMIP6), derived daily ERA5 | `multi_model` |
 | `configs/eerie_10_mems_marine_heatwaves.yaml` | EERIE — 10 members, of which 7 publish daily SST (3×FESOM2, NEMO r1, 3×ICON), marine heatwaves (Hobday et al. 2016; de Toma et al. 2026) 1982–2014 vs OISST v2.1, ERA5 and daily CMIP6, per family | CMOR + kerchunk (EERIE Oday), DRS NetCDF (CMIP6 Oday), derived daily obs | `multi_model` |
@@ -1077,6 +1106,7 @@ output/
     heatwave/
     heatwave_change/
     heatwave_hotspots/
+    heatwave_hotspots_change/
     temp_extremes_change/
   tropical_nights/                    # NC checkpoints (outside figures tree)
     {model}_tropical_nights_tn20_{start}_{end}.nc
@@ -1090,6 +1120,8 @@ output/
     {model}_hw_ssp_{start}_{end}.nc
   heatwave_hotspots/                  # NC checkpoints (outside figures tree)
     {model}_percs_{start}_{end}.nc
+    ssp245_{model}_percs_{start}_{end}.nc         # heatwave_hotspots_change
+    cmip6_ssp245_{model}_percs_{start}_{end}.nc   # heatwave_hotspots_change
   temp_extremes_change/               # NC checkpoints (outside figures tree)
     {model}_tasmin_hist_{start}_{end}.nc
     {model}_tasmin_ssp_{start}_{end}.nc
@@ -1164,6 +1196,7 @@ feather/
     heatwave.py           # Heatwave Indices (TX90: HWN, HWF, HWD, HWM, HWA)
     heatwave_change.py    # Heatwave climate change signal (SSP2-4.5)
     heatwave_hotspots.py  # Heatwave hotspots — extreme-heat tail-widening (PNAS Fig 2–4)
+    heatwave_hotspots_change.py # Heatwave hotspots — SSP2-4.5 change of the tail width
     temp_extremes_change.py # Daily Tmin/Tmax climate change signal (SSP2-4.5, annual + seasons)
   llm/
     analyzer.py          # FigureAnalyzer (Gemini, comparison-type aware)
