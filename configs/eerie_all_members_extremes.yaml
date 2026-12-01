@@ -197,6 +197,12 @@ obs_datasets:
     path: "/work/bm1344/AWI/OBS/era5_derived/CMOR/ECMWF/ERA5/era5/r1i1p1f1/fx/sftlf/gr/v1"
     variables:
       sftlf: "sftlf_fx_ERA5_era5_r1i1p1f1_gr.nc"
+  # ERA5 surface altitude (orog, m; scripts/era5_derive_orog.sh) — elevation
+  # filter of the glaciated heatwave_hotspots regions (`min_elev`).
+  ERA5_OROG:
+    path: "/work/bm1344/AWI/OBS/era5_derived/CMOR/ECMWF/ERA5/era5/r1i1p1f1/fx/orog/gr/v1"
+    variables:
+      orog: "orog_fx_ERA5_era5_r1i1p1f1_gr.nc"
 
 # Monthly-zarr CMIP6 benchmark stays off (this diagnostic needs *daily* data).
 cmip6:

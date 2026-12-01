@@ -115,22 +115,24 @@ def load_era5_mean(
 
 #: obs_datasets key for the derived ERA5 land-sea mask (sftlf, %).
 ERA5_SFTLF = "ERA5_SFTLF"
+#: obs_datasets key for the derived ERA5 surface altitude (orog, m).
+ERA5_OROG = "ERA5_OROG"
 
 
-def _open_era5_sftlf(config) -> xr.DataArray | None:
-    """Open the configured ERA5 sftlf field (land area %, lat/lon), or None."""
-    ds_cfg = config.obs_datasets.get(ERA5_SFTLF)
+def _open_era5_fx(config, key: str, var: str) -> xr.DataArray | None:
+    """Open a configured ERA5 fx field on (lat, lon 0..360), or None."""
+    ds_cfg = config.obs_datasets.get(key)
     if ds_cfg is None:
         return None
     variables = ds_cfg.get("variables", {})
-    fname = variables.get("sftlf") or next(iter(variables.values()), None)
+    fname = variables.get(var) or next(iter(variables.values()), None)
     if fname is None:
         return None
     try:
         ds = xr.open_dataset(Path(ds_cfg["path"]) / fname)
     except (FileNotFoundError, OSError):
         return None
-    da = ds["sftlf"].squeeze(drop=True)
+    da = ds[var].squeeze(drop=True)
     rename = {}
     if "latitude" in da.dims:
         rename["latitude"] = "lat"
@@ -141,6 +143,16 @@ def _open_era5_sftlf(config) -> xr.DataArray | None:
     if float(da.lon.min()) < 0:
         da = da.assign_coords(lon=((da.lon + 360) % 360)).sortby("lon")
     return da
+
+
+def _open_era5_sftlf(config) -> xr.DataArray | None:
+    """Open the configured ERA5 sftlf field (land area %, lat/lon), or None."""
+    return _open_era5_fx(config, ERA5_SFTLF, "sftlf")
+
+
+def _open_era5_orog(config) -> xr.DataArray | None:
+    """Open the configured ERA5 orog field (surface altitude m), or None."""
+    return _open_era5_fx(config, ERA5_OROG, "orog")
 
 
 def era5_approx_exceedance_series(
