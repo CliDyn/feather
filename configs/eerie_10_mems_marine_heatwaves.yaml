@@ -246,6 +246,7 @@ report:
   n_highlights: 10
 
 website:
+  path_aliases: configs/website_path_aliases_levante.yaml  # public labels for data paths
   title: "Feather — EERIE 10-Member Marine Heatwaves"
   subtitle: "Hobday et al. (2016) marine heatwaves in daily SST vs OISST v2.1 and ERA5 (1982–2014)"
   group_order:

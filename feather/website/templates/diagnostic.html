@@ -156,7 +156,7 @@
                         {% if e.declared_experiment %} · declared {{ e.declared_experiment }}{% endif %}
                         {% if e.n_missing_months %} · <span class="prov-warn">{{ e.n_missing_months }} month(s) missing</span>{% endif %}
                         {% if e.error %} · <span class="prov-warn">{{ e.error }}</span>{% endif %}
-                        {% if e.root or e.first %}<br><code>{{ e.root or e.first }}</code>{% endif %}
+                        {% if e.root or e.first %}<br><code>{{ (e.root or e.first) | public_path }}</code>{% endif %}
                     </li>
                 {% endfor %}
                 </ul>
@@ -185,7 +185,7 @@
                 {% endfor %}
                 </ul>
                 {% endif %}
-                {% if prov.truncated %}<p class="prov-note">Showing {{ ev|length }} of {{ prov.n_events }} records — see <code>{{ prov.events_file }}</code>.</p>{% endif %}
+                {% if prov.truncated %}<p class="prov-note">Showing {{ ev|length }} of {{ prov.n_events }} records — see <code>{{ prov.events_file | public_path }}</code>.</p>{% endif %}
             </details>
             {% endif %}
 
