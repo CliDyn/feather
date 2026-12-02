@@ -24,6 +24,7 @@ from jinja2 import Environment, FileSystemLoader
 from markupsafe import Markup
 
 from feather.config import FeatherConfig
+from feather.website.paths import PathRedactor
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +201,9 @@ class SiteGenerator:
             lambda name: _model_display_name(name, config)
         )
         self.env.filters["format_stat"] = _format_stat
+        # Private HPC paths (provenance inputs etc.) shown in public form.
+        self.paths = PathRedactor.from_website_config(ws)
+        self.env.filters["public_path"] = self.paths.public_path
 
     # ── Registry lookup ───────────────────────────────────────────────
 
@@ -490,14 +494,15 @@ class SiteGenerator:
 
         # Render index.html
         index_tpl = self.env.get_template("index.html")
-        index_html = index_tpl.render(**base_ctx)
+        index_html = self._public_page(index_tpl.render(**base_ctx), "index.html")
         (site_dir / "index.html").write_text(index_html, encoding="utf-8")
         logger.info("Generated index.html")
 
         # Render per-diagnostic pages
         diag_tpl = self.env.get_template("diagnostic.html")
         for diag in diagnostics:
-            html = diag_tpl.render(diag=diag, **base_ctx)
+            page = f"{diag['name']}.html"
+            html = self._public_page(diag_tpl.render(diag=diag, **base_ctx), page)
             (site_dir / f"{diag['name']}.html").write_text(
                 html, encoding="utf-8"
             )
@@ -506,6 +511,16 @@ class SiteGenerator:
             "Site generated: %s (%d pages)", site_dir, len(diagnostics) + 1
         )
         return site_dir
+
+    def _public_page(self, text: str, page: str) -> str:
+        """Redact private paths left in the free text of a rendered page."""
+        text, n = self.paths.redact_text(text, where=page)
+        if n:
+            logger.warning(
+                "%s: %d private path(s) in free text (error messages, notes "
+                "or analyses) shown in public form", page, n,
+            )
+        return text
 
 
 def _analysis_is_stale(analysis: dict, metadata: dict) -> bool:

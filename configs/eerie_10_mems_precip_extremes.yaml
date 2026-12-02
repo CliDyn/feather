@@ -319,6 +319,7 @@ report:
   n_highlights: 10
 
 website:
+  path_aliases: configs/website_path_aliases_levante.yaml  # public labels for data paths
   title: "Feather — EERIE 10-Member Daily Precipitation Extremes"
   subtitle: "ETCCDI indices, 1981–2000 and SSP2-4.5 2031–2050, EERIE model families vs daily CMIP6 MMM"
   group_order:

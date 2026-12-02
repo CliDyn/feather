@@ -264,6 +264,7 @@ report:
   n_highlights: 10
 
 website:
+  path_aliases: configs/website_path_aliases_levante.yaml  # public labels for data paths
   title: "Feather — EERIE Model Evaluation (Full Ensemble)"
   subtitle: "EERIE Ensemble — 3 members IFS-FESOM2-SR + 3 members IFS-NEMO-ER + ICON-ESM-ER + HadGEM3-GC5 vs Observations (1980-2014)"
   group_order:

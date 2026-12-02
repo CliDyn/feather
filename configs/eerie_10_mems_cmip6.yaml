@@ -393,6 +393,7 @@ report:
   n_highlights: 10
 
 website:
+  path_aliases: configs/website_path_aliases_levante.yaml  # public labels for data paths
   title: "Feather — EERIE 10-Member Evaluation (CMIP6 + HighResMIP benchmarks)"
   subtitle: "EERIE model means (4 models, 10 members) vs CMIP6 historical + HighResMIP hist-1950 MMM (1980-2014)"
   group_order:

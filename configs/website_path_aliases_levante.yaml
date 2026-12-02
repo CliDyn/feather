@@ -1,0 +1,23 @@
+# Public labels for Levante data paths on the feather website
+# (website.path_aliases: configs/website_path_aliases_levante.yaml).
+#
+# The Provenance panel shows each input path in public form: a path under
+# one of these prefixes as "<label>/<rest of the path>", any other path
+# under /work, /pool, /scratch or /home as its last component only.  The
+# full paths stay in the sidecars and provenance records.
+#
+# Only list shared project/archive directories here.  Personal directories
+# (/work/<project>/<user id>/…, /home/…) are left out on purpose.
+/work/bm1344/DKRZ/CMOR/EERIE: "EERIE CMOR (DKRZ)"
+/work/bm1344/DKRZ/kerchunks: "EERIE kerchunk (DKRZ)"
+/work/bm1344/DKRZ/kerchunks_batched: "EERIE kerchunk (DKRZ)"
+/work/bm1344/DKRZ/kerchunks_pp_batched: "EERIE kerchunk, post-processed (DKRZ)"
+/work/bm1344/DKRZ/MOHC: "EERIE HadGEM3-GC5 (DKRZ)"
+/work/bm1344/AWI/EERIE/kerchunks_patched: "EERIE kerchunk, patched (AWI)"
+/work/bm1344/AWI/EERIE/MOHC: "EERIE HadGEM3-GC5 (AWI)"
+/work/bm1344/AWI/EERIE/BSC: "EERIE IFS-NEMO-ER (AWI)"
+/work/bm1344/AWI/OBS: "Observations (AWI)"
+/work/ik1017/CMIP6/data/CMIP6: "CMIP6 (DKRZ data pool)"
+/pool/data/CMIP6/data: "CMIP6 (DKRZ data pool)"
+/pool/data/ERA5: "ERA5 (DKRZ data pool)"
+/pool/data/ICDC: "ICDC (DKRZ data pool)"
