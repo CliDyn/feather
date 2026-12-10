@@ -1,6 +1,6 @@
 # Citation metadata for feather (https://citation-file-format.github.io/).
-# TODO before release: replace the placeholder author with the real list,
-# add the Zenodo DOI (identifiers) and the release date (date-released).
+# TODO before release: add the Zenodo DOI (identifiers) and the release date
+# (date-released). Confirm the ORCIDs marked below with the authors.
 cff-version: 1.2.0
 message: "If you use feather, please cite it using the metadata below."
 type: software
@@ -12,10 +12,42 @@ abstract: >-
   diagnostic figures, LLM-analysed results, a LaTeX report and a static
   web dashboard.
 authors:
-  - family-names: "TODO"
-    given-names: "TODO"
-    affiliation: "TODO"
-    # orcid: "https://orcid.org/0000-0000-0000-0000"
+  - family-names: "Remedio"
+    given-names: "Armelle Reca"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0000-0001-5236-5026"
+  - family-names: "Pantiukhin"
+    given-names: "Dmitrii"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0000-0002-3427-8188"
+  - family-names: "Kuznetsov"
+    given-names: "Ivan"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0000-0001-5910-8081"
+  - family-names: "Rajput"
+    given-names: "Maqsood Mubarak"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0009-0002-8409-7171"  # single source (Zenodo record); confirm with author
+  - family-names: "Beyer"
+    given-names: "Sebastian"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0000-0002-3731-0278"
+  - family-names: "Cheedela"
+    given-names: "Suvarchal Kumar"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    # orcid: no ORCID found; add if available
+  - family-names: "Ghosh"
+    given-names: "Rohit"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0000-0001-9888-7292"
+  - family-names: "Jung"
+    given-names: "Thomas"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany; Institute of Environmental Physics (IUP), University of Bremen, Bremen, Germany"
+    orcid: "https://orcid.org/0000-0002-2651-1293"
+  - family-names: "Koldunov"
+    given-names: "Nikolay"
+    affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
+    orcid: "https://orcid.org/0000-0002-3365-8146"
 version: 0.1.0
 license: BSD-3-Clause
 repository-code: "https://github.com/CliDyn/feather"
