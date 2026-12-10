@@ -1,6 +1,6 @@
 # Citation metadata for feather (https://citation-file-format.github.io/).
 # TODO before release: add the Zenodo DOI (identifiers) and the release date
-# (date-released). Confirm the ORCIDs marked below with the authors.
+# (date-released).
 cff-version: 1.2.0
 message: "If you use feather, please cite it using the metadata below."
 type: software
@@ -27,7 +27,7 @@ authors:
   - family-names: "Rajput"
     given-names: "Maqsood Mubarak"
     affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
-    orcid: "https://orcid.org/0009-0002-8409-7171"  # single source (Zenodo record); confirm with author
+    orcid: "https://orcid.org/0009-0002-8409-7171"
   - family-names: "Beyer"
     given-names: "Sebastian"
     affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
