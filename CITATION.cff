@@ -35,7 +35,7 @@ authors:
   - family-names: "Cheedela"
     given-names: "Suvarchal Kumar"
     affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
-    # orcid: no ORCID found; add if available
+    orcid: "https://orcid.org/0000-0002-9622-6690"
   - family-names: "Ghosh"
     given-names: "Rohit"
     affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
