@@ -29,6 +29,8 @@ from typing import Any
 import numpy as np
 import xarray as xr
 
+from feather import provenance
+
 logger = logging.getLogger(__name__)
 
 #: Default land-area-fraction threshold above which a cell counts as land.
@@ -36,6 +38,15 @@ DEFAULT_LAND_THRESHOLD = 0.5
 
 #: ``sftlf`` is stored as a percentage; a cell is land above this value.
 _SFTLF_LAND_PERCENT = 50.0
+
+#: Global attributes that identify a Berkeley Earth build.  Successive builds
+#: share file name, grid and title, so these are the only way to tell them apart.
+_BUILD_ATTRS = (
+    "file_creation", "land_source_analysis_date", "ocean_source_analysis_date",
+)
+
+#: Memo for :func:`feather.provenance.record_read` (reset per run by run id).
+_PROV_MEMO: dict = {}
 
 
 # ── Config knobs ──────────────────────────────────────────────────────
@@ -71,6 +82,21 @@ def _dataset_path(config: Any, dataset_key: str) -> Path:
     if filename is None:
         filename = next(iter(variables.values()))
     return Path(ds_cfg["path"]) / filename
+
+
+def record_read(ds: xr.Dataset, path: Path, dataset_key: str,
+                period: tuple[str, str] | None = None) -> None:
+    """Record a Berkeley Earth file as a provenance input of ``tas``.
+
+    Call with decoded (datetime) times so the coverage is meaningful.  A no-op
+    outside a run.
+    """
+    provenance.record_read(
+        _PROV_MEMO, (str(path), dataset_key), period=period,
+        role="obs", backend="berkeley_hr", variable="tas",
+        paths=[path], data=ds, dataset=dataset_key,
+        **{k: str(ds.attrs[k]) for k in _BUILD_ATTRS if k in ds.attrs},
+    )
 
 
 def _decimal_year_to_datetime(dec_years: np.ndarray):
@@ -130,10 +156,12 @@ def load_berkeley_hr(
     xr.DataArray
         Absolute temperature in K, dims ``lat``/``lon``, lons in 0..360.
     """
-    ds_full = xr.open_dataset(_dataset_path(config, dataset_key), chunks="auto")
+    path = _dataset_path(config, dataset_key)
+    ds_full = xr.open_dataset(path, chunks="auto")
     ds_full = ds_full.assign_coords(
         time=_decimal_year_to_datetime(ds_full["time"].values),
     )
+    record_read(ds_full, path, dataset_key, period)
 
     anom = ds_full["temperature"]
     if period is not None:

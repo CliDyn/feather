@@ -43,7 +43,7 @@ obs_datasets:
 
   # Berkeley Earth high-resolution 0.25° products (anomaly + climatology format)
   BERKELEY_EARTH_HR:
-    path: "/work/bm1344/AWI/OBS/berkeleyearth"
+    path: "/work/bm1344/AWI/OBS/berkeleyearth/zenodo_20428381"  # doi:10.5281/zenodo.20428381
     variables:
       temperature: "Global_TAVG_Gridded_0p25deg.nc"
   BERKELEY_EARTH_LAND_TMAX:

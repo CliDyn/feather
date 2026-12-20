@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from feather.diag import _berkeley
 from feather.diag.base import DiagnosticBase
 from feather.diag.registry import register
 from feather.plot.maps import _flatten_latlon, plot_combined_map
@@ -402,6 +403,7 @@ class ObsComparisonDiag(DiagnosticBase):
             [f"{y:04d}-{m:02d}-01" for y, m in zip(years, months)]
         )
         ds_full = ds_full.assign_coords(time=datetimes)
+        _berkeley.record_read(ds_full, filepath, "BERKELEY_EARTH_HR", period)
 
         # Slice to requested period
         start, end = period
