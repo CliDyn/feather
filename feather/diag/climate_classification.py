@@ -41,6 +41,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from feather.diag import _berkeley
 from feather.diag.base import DiagnosticBase
 from feather.diag.registry import register
 from feather.util.koeppen_trewartha import (
@@ -58,7 +59,7 @@ logger = logging.getLogger(__name__)
 
 # Well-known Levante Berkeley Earth file carrying a 0.25° ``land_mask``.
 _BE_LAND_PATHS = [
-    Path("/work/bm1344/AWI/OBS/berkeleyearth/Global_TAVG_Gridded_0p25deg.nc"),
+    Path("/work/bm1344/AWI/OBS/berkeleyearth/zenodo_20428381/Global_TAVG_Gridded_0p25deg.nc"),
     Path("/work/bm1344/AWI/OBS/berkeleyearth/Land_TMIN_Gridded_0p25deg.nc"),
 ]
 
@@ -696,6 +697,7 @@ class KTClimateClassification(DiagnosticBase):
         months = np.clip(np.floor((dec - years) * 12).astype(int) + 1, 1, 12)
         times = pd.to_datetime([f"{y:04d}-{m:02d}-01" for y, m in zip(years, months)])
         ds = ds.assign_coords(time=times)
+        _berkeley.record_read(ds, Path(path), "BERKELEY_EARTH_HR", self.period)
 
         start, end = self.period
         anom = ds["temperature"].sel(time=slice(start, end))

@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
+from feather import provenance
 from feather.config import FeatherConfig
 from feather.diag import _berkeley
 
@@ -411,3 +412,33 @@ class TestAddedValueNaN:
         av = AddedValueDiag._av_from_biases(b1, b2)
         assert float(av[0]) == pytest.approx(0.75)
         assert np.isnan(float(av[1]))
+
+
+# ── Provenance ────────────────────────────────────────────────────────
+
+
+class TestProvenance:
+    def test_build_recorded_per_diagnostic(self, be_hr_nc, tmp_path):
+        """Every diagnostic lists the file and the build dates in its header."""
+        with xr.open_dataset(be_hr_nc) as ds:
+            ds = ds.load()
+        ds.attrs["file_creation"] = "17-May-2026 06:14:22"
+        ds.to_netcdf(be_hr_nc)
+        cfg = _config(be_hr_nc, tmp_path)
+        with provenance.run_scope(cfg) as rec:
+            for name in ("a", "b"):
+                with provenance.diagnostic_scope(name):
+                    _berkeley.load_berkeley_hr(cfg, period=("1990", "1990"))
+            for name in ("a", "b"):
+                (event,) = [e for e in rec.events(name) if e["step"] == "read"]
+                assert event["paths"] == [str(be_hr_nc)]
+                assert event["variable"] == "tas"
+                assert event["dataset"] == "BERKELEY_EARTH_HR"
+                assert event["file_creation"] == "17-May-2026 06:14:22"
+                assert event["time_coverage"] == ["1990-01-01", "1990-12-01"]
+                assert event["n_per_month"] == [1] * 12
+                assert "error" not in event
+
+    def test_noop_outside_run(self, be_hr_nc, tmp_path):
+        _berkeley.load_berkeley_hr(_config(be_hr_nc, tmp_path))
+        assert provenance.current_run() is None

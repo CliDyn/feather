@@ -618,9 +618,9 @@ Outputs written to `{output_dir}/climate_classification/` for later regional ana
 | Diagnostic | Class | Observation | What it produces |
 |---|---|---|---|
 | `precipitation_mswep` | `PrecipitationMSWEP` | MSWEP v2.8 | Precipitation bias maps (absolute + relative), time series, seasonal cycle, zonal mean, intensity PDF |
-| `temperature_berkeley` | `TemperatureBerkeley` | Berkeley Earth | T2m bias maps, warming trend maps (global + polar), Taylor diagram |
+| `temperature_berkeley` | `TemperatureBerkeley` | Berkeley Earth HR ([version](#berkeley-earth-data-version)) | T2m bias maps, warming trend maps (global + polar), Taylor diagram |
 | `teleconnections` | `TeleconnectionDiag` | ERA5 | Climate variability modes (ENSO, NAO, SAM, AO, IOD, PDO, QBO): index time series, spatial patterns, power spectra, seasonal variance |
-| `obs_comparison` | `ObsComparisonDiag` | ERA5 + Berkeley Earth | ERA5 vs Berkeley Earth T2m trend and bias comparison across two periods (1980–2014, 1980–2024) |
+| `obs_comparison` | `ObsComparisonDiag` | ERA5 + Berkeley Earth HR | ERA5 vs Berkeley Earth T2m trend and bias comparison across two periods (1980–2014, 1980–2024) |
 | `precip_obs_comparison` | `PrecipObsComparisonDiag` | ERA5 + MSWEP v2.8 | ERA5 vs MSWEP precipitation trend and bias comparison across two periods (1980–2014, 1980–2023) |
 
 ### Model intercomparison
@@ -825,6 +825,24 @@ All configs share:
 - **LLM analysis:** Gemini (`GEMINI_API_KEY` / `VERTEX_API_KEY`)
 - **Report generation:** OpenAI (`OPENAI_API_KEY`)
 - **nereus:** Interpolation settings (`method`, `resolution`, `influence_radius`)
+
+### Berkeley Earth data version
+
+The 0.25° Berkeley Earth global temperature (`BERKELEY_EARTH_HR`) is the April 2026 high-resolution release, [doi:10.5281/zenodo.20428381](https://doi.org/10.5281/zenodo.20428381) (CC BY-NC 4.0). On Levante it is in `/work/bm1344/AWI/OBS/berkeleyearth/zenodo_20428381/`. It is the reference for `temperature_berkeley`, `tas` in `added_value`, `obs_comparison` and `climate_classification`.
+
+Earlier runs used a preliminary build (created 12 March 2026) with the same file name, one directory up. Over land in 1980–2014 the two builds differ as follows (RMS):
+
+| Region | Annual climatology | Annual trend |
+|---|---|---|
+| Inland, excluding Antarctica | 0.04 K | 0.012 K/decade |
+| Within 3 grid cells of water | about 1 K | about 0.06 K/decade |
+| Inland Antarctica | 0.13 K | 0.07 K/decade |
+
+Land means and land-mean trends are almost unchanged, but bias maps, RMSE and Added Value near coasts are not comparable between the two. Do not cite the DOI for results made with the preliminary build. To replace them, re-run with `--no-skip-existing`; otherwise existing figures are kept.
+
+- **Which build a figure used:** the provenance of `temperature_berkeley`, `added_value`, `obs_comparison` and `climate_classification` figures lists the Berkeley Earth file with its creation and analysis dates (`feather provenance --figure DIAG/FIGURE_ID`). Figures made before this was added do not have the entry.
+- **Compare two builds:** `python scripts/compare_berkeley_releases.py --out DIR` writes the climatology and trend differences as JSON, NetCDF and PNG. Run it on a compute node.
+- **Land TMAX/TMIN** are still read from the parent directory. Their analysis dates and all sampled data blocks match the release.
 
 ### Benchmark ensembles (CMIP6 & HighResMIP)
 

@@ -293,7 +293,7 @@ obs_datasets:
     variables:
       pr: "zarr/mswep280.past-nrt.monthly.zarr"
   BERKELEY_EARTH_HR:
-    path: "/work/bm1344/AWI/OBS/berkeleyearth"
+    path: "/work/bm1344/AWI/OBS/berkeleyearth/zenodo_20428381"  # doi:10.5281/zenodo.20428381
     variables:
       temperature: "Global_TAVG_Gridded_0p25deg.nc"
 
