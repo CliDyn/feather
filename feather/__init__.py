@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Feather — Lightweight Climate Model Evaluation Framework."""
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 
 from feather.config import FeatherConfig
 from feather.data.cmip6 import CMIP6Loader

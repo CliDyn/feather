@@ -48,7 +48,7 @@ authors:
     given-names: "Nikolay"
     affiliation: "Alfred Wegener Institute, Helmholtz Centre for Polar and Marine Research (AWI), Bremerhaven, Germany"
     orcid: "https://orcid.org/0000-0002-3365-8146"
-version: 0.1.0
+version: 1.0.0
 license: BSD-3-Clause
 repository-code: "https://github.com/CliDyn/feather"
 keywords:
