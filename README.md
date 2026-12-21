@@ -1288,6 +1288,14 @@ Python 3.10+. See `environment.yml` for the full dependency list, or install via
 
 Key dependencies: xarray, dask, numpy, scipy, matplotlib, cartopy, healpy, nereus, gsw, cfgrib, pydantic, google-genai, openai.
 
+## How to cite
+
+If you use Feather, please cite the archived release:
+
+> Remedio, A. R., Pantiukhin, D., Kuznetsov, I., Rajput, M. M., Beyer, S., Cheedela, S. K., Ghosh, R., Jung, T., and Koldunov, N.: Feather: a lightweight climate model evaluation framework (v1.0.0), Zenodo [code], https://doi.org/10.5281/zenodo.25488619, 2026.
+
+This DOI refers to version 1.0.0. Machine-readable metadata are in [CITATION.cff](CITATION.cff).
+
 ## License
 
 Feather is released under the [BSD 3-Clause License](LICENSE), Copyright (c) 2026, feather contributors.
