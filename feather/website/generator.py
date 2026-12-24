@@ -248,6 +248,12 @@ class SiteGenerator:
             )
         return diagnostics
 
+    @staticmethod
+    def _figure_sort_key(name: str) -> str:
+        """Alphabetical, except that maps on the original grids
+        (``{var}_{period}_native_*``) lead their variable and period."""
+        return name.replace("_native_", "_0native_")
+
     def _collect_source(
         self,
         figures_dir: Path,
@@ -275,7 +281,10 @@ class SiteGenerator:
                 continue
             reg = registry.get(name, {})
 
-            pngs = sorted(diag_dir.glob("*.png"))
+            pngs = sorted(
+                diag_dir.glob("*.png"),
+                key=lambda p: self._figure_sort_key(p.name),
+            )
             if not pngs:
                 continue
 

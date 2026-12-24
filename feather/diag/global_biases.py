@@ -15,7 +15,7 @@ import numpy as np
 import xarray as xr
 
 from feather.data.variables import get_var
-from feather.diag import _families
+from feather.diag import _families, _native_maps
 from feather.diag.base import DiagnosticBase
 from feather.diag.registry import register
 from feather.plot.maps import plot_combined_bias_map, plot_combined_map
@@ -101,6 +101,8 @@ class GlobalBiases(DiagnosticBase):
         self.period = period
         self.cmip6_individual = cmip6_individual
         self._regrid_method = self.config.nereus.get("method", "nearest")
+        self._native_maps = _native_maps.settings(config)
+        self._native_lookup: dict = {}  # map pixel → grid point, per grid
         self._project_name = self.config.project.get("name", "Ensemble")
 
     @staticmethod
@@ -165,6 +167,7 @@ class GlobalBiases(DiagnosticBase):
                     f"{var}_{p}_ens_bias_combined"
                     for p in ["annual", "djf", "mam", "jja", "son"]
                 ]
+            figure_ids += _native_maps.figure_ids(var, self._native_maps)
             figs_exist = all(self._figure_exists(fid) for fid in figure_ids)
             nc_needed = self.save_netcdf and not self._netcdf_complete(var)
             # NetCDF-only mode never plots, so figures are irrelevant to the skip.
@@ -286,6 +289,7 @@ class GlobalBiases(DiagnosticBase):
         var_info = get_var(var)
         logger.info("Processing variable: %s (%s)", var, var_info.long_name)
         model_results: dict[str, dict] = {}
+        native: dict[str, dict] = {}  # fields on their own grids, in plot order
 
         influence_radius = self.config.nereus.get(
             "influence_radius", 80_000.0
@@ -303,6 +307,10 @@ class GlobalBiases(DiagnosticBase):
         obs_lats = obs_clim[lat_name].values
         obs_lons = obs_clim[lon_name].values
         obs_res = abs(float(obs_lats[1] - obs_lats[0]))
+        if self._native_maps:
+            native[var_info.obs_dataset] = _native_maps.collect(
+                obs_clim, obs_seasonal, *np.meshgrid(obs_lons, obs_lats),
+                "latlon", self._native_maps)
 
         # Cache nereus interpolator per source grid size.
         # Different-resolution models (e.g. nside=1024 vs nside=128) need
@@ -330,7 +338,7 @@ class GlobalBiases(DiagnosticBase):
 
             # For latlon grids, meshgrid 1D coord arrays to per-pixel arrays
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             # Compute climatologies with dask, then materialise
@@ -342,6 +350,10 @@ class GlobalBiases(DiagnosticBase):
                 s: model_seasonal[s].compute()
                 for s in model_seasonal.data_vars
             }
+            if self._native_maps:
+                native[model] = _native_maps.collect(
+                    model_clim, model_seasonal, lon, lat, grid_type,
+                    self._native_maps)
 
             # Build/reuse interpolator keyed by source grid signature
             # (size + orientation — see _grid_signature)
@@ -581,6 +593,7 @@ class GlobalBiases(DiagnosticBase):
             "benchmark_individual_data": benchmark_individual_data,
             "ens_data": ens_data,
             "family_data": family_data,
+            "native": native,
         }
 
     # -- Ensemble stats helpers ---------------------------------------------
@@ -1312,6 +1325,7 @@ class GlobalBiases(DiagnosticBase):
                 periods.append((season, season))
 
         for period_key, period_label in periods:
+            n_before = len(figures)
             # Build ordered bias dict: DestinE models first, then CMIP6
             bias_dict = {}
             summary_stats = {}
@@ -1486,6 +1500,17 @@ class GlobalBiases(DiagnosticBase):
             # cloud (positive bias) and red = less cloud (negative bias).
             if var == "clt":
                 disp_bias_cmap = "RdBu"
+
+            # ── Fields on their original grids, ahead of any bias map ────────
+            figures[n_before:n_before] = _native_maps.plot(
+                self, var, var_info, vr.get("native") or {},
+                period_key, period_label,
+                scale=unit_scale,
+                offset=0.0 if is_pr else var_info.display_offset,
+                cmap=disp_cmap, vmin=vmin_p, vmax=vmax_p, units=disp_units,
+                zero_anchor=(_zero_anchored_range
+                             if var in _SURFACE_HEAT_FLUX_VARS else None),
+            )
 
             # ── Absolute bias figure ─────────────────────────────────────────
             fig, axes = plot_combined_bias_map(

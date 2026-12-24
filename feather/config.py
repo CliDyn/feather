@@ -33,7 +33,8 @@ class ModelConfig:
     variant : str
         Variant label (e.g. ``"r1i1p1f1"``).
     grids : dict[str, str]
-        Mapping of domain → grid type (``"healpix"`` or ``"latlon"``).
+        Mapping of domain → grid type (``"healpix"``, ``"latlon"`` or
+        ``"gaussian"``).
     color : str
         Hex color for plot lines/bars.
     """
@@ -147,8 +148,9 @@ class FeatherConfig:
     def get_grid_type(self, model: str, domain: str = "sfc") -> str:
         """Return grid type for a model/domain pair.
 
-        Returns ``"healpix"`` or ``"latlon"``.  Falls back to
-        ``"healpix"`` for legacy DestinE configs.
+        Returns ``"healpix"``, ``"latlon"`` or ``"gaussian"`` (reduced
+        Gaussian: one lon/lat pair per cell like HEALPix, but cells are not
+        equal-area).  Falls back to ``"healpix"`` for legacy DestinE configs.
         """
         mc = self.model_configs.get(model)
         if mc and mc.grids:
@@ -332,6 +334,20 @@ class FeatherConfig:
         ``nereus.conservative_max_points`` to raise or lower the guard.
         """
         return int(self.nereus.get("conservative_max_points", 2_000_000))
+
+    def use_box_coarsening(self) -> bool:
+        """Whether sources finer than the common grid are cell-averaged.
+
+        ``nereus.coarsen: box`` averages all source points inside each target
+        cell (:class:`feather.util.regrid.BoxInterpolator`) wherever the
+        source has at least twice as many points as the target.  Default
+        (``point``): the per-variable interpolation methods, unchanged.
+        """
+        mode = str(self.nereus.get("coarsen", "point")).lower()
+        if mode not in ("point", "box"):
+            raise ValueError(
+                f"nereus.coarsen must be 'point' or 'box', not {mode!r}")
+        return mode == "box"
 
     def get_precip_resolution(self, default: float) -> float:
         """Common-grid resolution (degrees) for the precipitation diagnostic.

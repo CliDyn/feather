@@ -114,6 +114,21 @@ def global_mean(da: xr.DataArray,
     return da.mean(dim=spatial_dim)
 
 
+def row_area_weights(lat: np.ndarray) -> np.ndarray:
+    """Relative cell areas of a reduced Gaussian grid from its latitudes.
+
+    Points sharing a latitude form a row.  A row's band (bounded halfway to
+    its neighbours, in latitude) is split equally between its points.
+    Weights sum to 1.
+    """
+    lat = np.asarray(lat, dtype=np.float64).ravel()
+    rows, inverse, counts = np.unique(
+        np.round(lat, 6), return_inverse=True, return_counts=True)
+    edges = np.concatenate(([-90.0], 0.5 * (rows[:-1] + rows[1:]), [90.0]))
+    band = np.diff(np.sin(np.deg2rad(edges))) / 2.0
+    return (band / counts)[inverse.ravel()]
+
+
 def regional_mean(da: xr.DataArray, area: xr.DataArray,
                   region: str = None,
                   bbox: tuple = None) -> xr.DataArray:

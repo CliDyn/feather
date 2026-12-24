@@ -1,0 +1,266 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# IFS-FESOM in DestinE (~5 km) vs IFS-FESOM2-SR in EERIE (~9 km), 1990–2014.
+#
+# Native output wherever it exists:
+#   DestinE     atmosphere, ocean 2D  HEALPix nside=1024 (~6 km), as delivered
+#               ocean 3D              HEALPix nside=128  (~50 km)
+#   EERIE r2/r3 atmosphere            reduced Gaussian TCo1279 (~9 km), monthly
+#               ocean 2D              0.25° (no native ocean store for r2/r3)
+#   EERIE r1    everything            0.25° CMOR.  The native atmosphere files
+#               behind the DKRZ kerchunk stores were deleted, and the native
+#               ocean stores cover 1950–1969 only.
+#   3D ocean (ocean_en4) exists for DestinE and EERIE r1 only.
+#
+# Conventions: `data_source.type: cmor` makes CMOR the convention of this
+# config; DestinE hfss/hfls signs and ocean temperatures are converted on load.
+#
+# Bias maps: fields finer than the 0.25° common grid are averaged over each
+# 0.25° cell (`nereus.coarsen: box`), so ~5 km and ~9 km output are treated
+# alike.  `native_maps` adds figures of every dataset on its own grid.
+# ─────────────────────────────────────────────────────────────────────────────
+
+project:
+  name: "IFS-FESOM EERIE vs DestinE"
+  description: "IFS-FESOM in DestinE (~5 km) and EERIE (~9 km), evaluation period"
+  experiment: "hist-1950"
+  period: ["1990", "2014"]
+  resolution: "DestinE ~5 km (HEALPix); EERIE ~9 km atmosphere (native Gaussian; r1 and ocean on 0.25°)"
+  comparison_type: "resolution_sensitivity"
+  # One mean per project: a single DestinE run must not be pooled with three
+  # EERIE members.
+  ensemble_mode: per_family
+  comparison_description: >-
+    The coupled model IFS-FESOM in two projects: one Destination Earth run
+    (baseline_hist, ~5 km) and three EERIE hist-1950 members (IFS-FESOM2-SR,
+    ~9 km atmosphere). The runs differ in resolution but also in model version,
+    forcing and spin-up, so differences cannot be attributed to resolution
+    alone. EERIE r1 is available on a 0.25° grid only; r2 and r3 use the native
+    atmosphere grid. CMIP6 historical and HighResMIP hist-1950 multi-model
+    means are benchmarks.
+  # Fields on their original grids (global maps + regional zooms), drawn before
+  # the bias maps by `global_biases`.
+  native_maps:
+    enabled: true
+    periods: [annual, DJF, JJA]
+    resolution: 0.2         # display pixels, global maps (degrees)
+    zoom_resolution: 0.02   # display pixels, zooms (degrees)
+    regions:                # extent: [west, east, south, north]
+      alps: {label: "Alps", extent: [4, 17, 43, 49]}
+      borneo_sulawesi: {label: "Borneo and Sulawesi", extent: [108, 126, -6, 8]}
+
+data_source:
+  type: "cmor"
+  root: "/work/bm1344/DKRZ/CMOR/EERIE/HighResMIP"
+
+model_catalogs:
+  2d: "/work/ab0995/a270088/DestinE/GENERATION2_joint/2D/catalog.yaml"
+  3d: "/work/ab0995/a270088/DestinE/GENERATION2_joint/3D/catalog.yaml"
+
+models:
+  IFS-FESOM-DestinE:
+    institution: ECMWF
+    ensemble: DestinE
+    family: "IFS-FESOM DestinE"
+    data_source_type: "destine_catalog"
+    catalog_key: "ifs-fesom"
+    experiment: baseline_hist
+    member: 1
+    grids: {sfc: healpix, o2d: healpix, pl: healpix, o3d: healpix}
+    color: "#d62728"
+
+  # r1. CMORLoader takes the directory name from this key, hence no "-r1".
+  IFS-FESOM2-SR:
+    institution: AWI
+    ensemble: EERIE
+    family: "IFS-FESOM2-SR EERIE"
+    experiment: hist-1950
+    variant: r1i1p1f1
+    grids: {sfc: latlon, o2d: latlon, pl: latlon, o3d: latlon}
+    color: "#1f77b4"
+    # CMOR r1 has no net or TOA radiation; radiation_budget reads it here.
+    radiation_source:
+      type: kerchunk_parquet
+      data_root: "/work/bm1344/DKRZ/kerchunks_pp_batched/IFS-FESOM2/hist-1950/v20240304"
+
+  IFS-FESOM2-SR-r2:
+    institution: AWI
+    ensemble: EERIE
+    family: "IFS-FESOM2-SR EERIE"
+    experiment: hist-1950
+    variant: r2i1p1f1
+    data_source_type: "kerchunk_parquet"
+    data_root: "/work/bm1344/AWI/EERIE/kerchunks_patched/IFS-FESOM2/hist-1950"
+    grids: {sfc: gaussian, o2d: latlon, pl: latlon, o3d: latlon}
+    color: "#5aabdf"
+
+  IFS-FESOM2-SR-r3:
+    institution: AWI
+    ensemble: EERIE
+    family: "IFS-FESOM2-SR EERIE"
+    experiment: hist-1950
+    variant: r3i1p1f1
+    data_source_type: "kerchunk_parquet"
+    data_root: "/work/bm1344/AWI/EERIE/kerchunks_patched/IFS-FESOM2/hist-1950"
+    grids: {sfc: gaussian, o2d: latlon, pl: latlon, o3d: latlon}
+    color: "#9fcfe8"
+
+obs_root: "/work/bm1344/AWI/OBS/aqua"
+obs_datasets:
+  ERA5:
+    path: "{obs_root}/ERA5/mon"
+    variables:
+      t2m: "ERA5_2m_temperature_mon_full_sfc_1940-2025.nc"
+      sst: "ERA5_sea_surface_temperature_mon_full_sfc_1940-2025.nc"
+      msl: "ERA5_mean_sea_level_pressure_mon_full_sfc_1940-2025.nc"
+      tp: "ERA5_total_precipitation_mon_full_sfc_1940-2025.nc"
+      tcc: "ERA5_total_cloud_cover_mon_full_sfc_1940-2025.nc"
+      sshf: "ERA5_surface_sensible_heat_flux_mon_full_sfc_1940-2025.nc"
+      slhf: "ERA5_surface_latent_heat_flux_mon_full_sfc_1940-2025.nc"
+      ssr: "ERA5_surface_net_solar_radiation_mon_full_sfc_1940-2025.nc"
+      str: "ERA5_surface_net_thermal_radiation_mon_full_sfc_1940-2025.nc"
+      ssrc: "ERA5_surface_net_solar_radiation_clear_sky_mon_full_sfc_1940-2025.nc"
+      strc: "ERA5_surface_net_thermal_radiation_clear_sky_mon_full_sfc_1940-2025.nc"
+      tsr: "ERA5_top_net_solar_radiation_mon_full_sfc_1940-2025.nc"
+      ttr: "ERA5_top_net_thermal_radiation_mon_full_sfc_1940-2025.nc"
+      tsrc: "ERA5_top_net_solar_radiation_clear_sky_mon_full_sfc_1940-2025.nc"
+      ttrc: "ERA5_top_net_thermal_radiation_clear_sky_mon_full_sfc_1940-2025.nc"
+      tisr: "ERA5_surface_solar_radiation_downwards_mon_full_sfc_1940-2025.nc"
+      ssrd: "ERA5_surface_solar_radiation_downwards_mon_full_sfc_1940-2025.nc"
+      strd: "ERA5_surface_thermal_radiation_downwards_mon_full_sfc_1940-2025.nc"
+      e: "ERA5_evaporation_mon_full_sfc_1940-2025.nc"
+      tclw: "ERA5_total_column_cloud_liquid_water_mon_full_sfc_1940-2025.nc"
+      tciw: "ERA5_total_column_cloud_ice_water_mon_full_sfc_1940-2025.nc"
+      u10: "ERA5_10m_u_component_of_wind_mon_full_sfc_1940-2025.nc"
+      v10: "ERA5_10m_v_component_of_wind_mon_full_sfc_1940-2025.nc"
+      siconc_era5: "ERA5_sea_ice_cover_mon_full_sfc_1940-2025.nc"
+  CERES_EBAF:
+    path: "{obs_root}/CERES/EBAF_v4.2"
+    variables:
+      toa: "CERES_EBAF-TOA_Edition4.2_MONTHLY_200003-202301.nc"
+      surface: "CERES_EBAF_Edition4.2_MONTHLY_200003-202203.nc"
+  EN4:
+    path: "{obs_root}/EN4/1950-2022"
+    variables:
+      thetao: "thetao-1950_2022.nc"
+      so: "so-1950_2022.nc"
+  ESA_CCI:
+    path: "{obs_root}/ESA-CCI-L4/v3.0.1"
+    variables:
+      analysed_sst: "ESA-CCI-L4_v3.0.1_monthly_1990_2014_sst.nc"
+      timemean: "ESA-CCI-L4_v3.0.1_timemean_1990_2014_sst.nc"
+      ymonmean: "ESA-CCI-L4_v3.0.1_ymonmean_1990_2014_sst.nc"
+  # HadISST: coarser (1°) but longer SST record (covers the full 1980–2014
+  # window, unlike ESA-CCI's 1990–2014). Second tos reference for sst_hadisst
+  # and the ocean Added Value page.
+  HADISST:
+    path: "/work/bm1344/AWI/OBS/hadisst"
+    variables:
+      sst: "HadISST_sst.nc"
+  # Monthly means of the ICDC daily OSI-SAF v3.0 files (CDR to 2020, ICDR from
+  # 2021), scripts/osisaf_derive_siconc_monthly.sh; thin months left out.
+  OSI_SAF:
+    path: "{obs_root}/OSI-SAF/v3p0/monthly"
+    variables:
+      nh: "ice_conc_nh_ease2-250_cdr-icdr-v3p0_monthly_1979-2024.nc"
+      sh: "ice_conc_sh_ease2-250_cdr-icdr-v3p0_monthly_1979-2024.nc"
+  PSC:
+    path: "{obs_root}/PSC"
+    variables:
+      piomas: "PIOMAS/sivol_r1i1p1_mon_197901-202212_GCCS360x120.new.nc"
+      giomas: "GIOMAS/sivol_r1i1p1_mon_197901-202212_GCCS360x276.new.nc"
+  MSWEP:
+    path: "{obs_root}/MSWEP/v2.8"
+    variables:
+      pr: "zarr/mswep280.past-nrt.monthly.zarr"
+  BERKELEY_EARTH:
+    path: "{obs_root}/BERKELEY-EARTH/aqua-filled"
+    variables:
+      2t: "Berkeley-Earth_aqua-filled_1x1_1979-2024.nc"
+  BERKELEY_EARTH_HR:
+    # April 2026 release, doi:10.5281/zenodo.20428381. The file of the same name
+    # one directory up is a preliminary build (12 Mar 2026) that differs by about
+    # 1 K RMS along coasts (scripts/compare_berkeley_releases.py).
+    path: "/work/bm1344/AWI/OBS/berkeleyearth/zenodo_20428381"
+    variables:
+      temperature: "Global_TAVG_Gridded_0p25deg.nc"
+
+benchmarks:
+  - name: "CMIP6"
+    label: "CMIP6 MMM"
+    zarr_dir: "/work/bm1344/AWI/EERIE/cmip6_pool_zarr/cmip6_historical"
+    experiment: historical
+    models: auto
+    color: "#7f7f7f"
+    regrid_resolution: 0.25
+    influence_radius: 80000
+    ensemble_mode: one_per_model
+  - name: "HighResMIP"
+    label: "HighResMIP MMM"
+    zarr_dir: "/work/bm1344/AWI/EERIE/cmip6_pool_zarr/highresmip_hist-1950"
+    experiment: hist-1950
+    models: auto
+    color: "#9467bd"
+    regrid_resolution: 0.25
+    influence_radius: 80000
+    ensemble_mode: one_per_model
+
+ocean_3d:
+  depth_levels:
+    IFS-FESOM-DestinE: [2.5, 7.5, 12.5, 17.5, 22.5, 27.5, 32.5, 37.5, 42.5, 47.5, 52.5, 57.5, 62.5, 67.5, 72.5, 77.5, 82.5, 87.5, 92.5, 97.5, 105, 115, 125, 135, 145, 155, 165, 175, 185, 195, 210, 230, 250, 270, 290, 320, 360, 400, 440, 480, 520, 560, 600, 640, 710, 810, 950, 1110, 1255, 1415, 1600, 1810, 2035, 2275, 2525, 2775, 3025, 3275, 3525, 3775, 4025, 4275, 4525, 4775, 5025, 5275, 5525, 5825, 6175]
+  half_levels:
+    IFS-FESOM-DestinE: [0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0, 170.0, 180.0, 190.0, 200.0, 220.0, 240.0, 260.0, 280.0, 300.0, 340.0, 380.0, 420.0, 460.0, 500.0, 540.0, 580.0, 620.0, 660.0, 760.0, 860.0, 1040.0, 1180.0, 1330.0, 1500.0, 1700.0, 1920.0, 2150.0, 2400.0, 2650.0, 2900.0, 3150.0, 3400.0, 3650.0, 3900.0, 4150.0, 4400.0, 4650.0, 4900.0, 5150.0, 5400.0, 5650.0, 6000.0, 6350.0]
+
+dask:
+  n_workers: 4
+  memory_limit: "8GB"
+
+nereus:
+  projection: "rob"
+  resolution: 0.25
+  influence_radius: 80000
+  ocean_influence_radius: 20000
+  method: "linear"
+  precip_resolution: 0.25
+  # Average all source points in each common-grid cell when the source is finer
+  # than the grid (DestinE, native EERIE, MSWEP); 0.25° sources are unaffected.
+  coarsen: box
+
+output_dir: "/work/bm1344/AWI/DestinE/output_ifs_fesom_eerie_destine"
+
+llm:
+  figure_analysis:
+    provider: "vertex"
+    model: "gemini-2.5-flash"
+    api_key_env: "VERTEX_API_KEY"
+    thinking_budget: 8192
+    max_retries: 3
+    retry_delay: 10
+    skip_existing: true
+
+report:
+  model: "gpt-5.2-2025-12-11"
+  max_tokens: 65536
+  temperature: 0.3
+  api_key_env: "OPENAI_API_KEY"
+  n_highlights: 10
+
+website:
+  path_aliases: configs/website_path_aliases_levante.yaml  # public labels for data paths
+  title: "Feather — IFS-FESOM: DestinE vs EERIE"
+  subtitle: "IFS-FESOM DestinE (~5 km) and EERIE (~9 km, 3 members) vs observations, CMIP6 and HighResMIP (1990-2014)"
+  group_order:
+    - evaluation
+    - temperature
+    - precipitation
+    - radiation
+    - ocean_surface
+    - sea_ice
+    - ocean_3d
+  group_labels:
+    evaluation: "Global Biases"
+    temperature: "Temperature"
+    precipitation: "Precipitation"
+    radiation: "Radiation Budget"
+    ocean_surface: "Ocean Surface"
+    sea_ice: "Sea Ice"
+    ocean_3d: "Ocean 3D"

@@ -234,15 +234,130 @@ def _record_conservative(n_src: int, n_unique: int | None, kwargs: dict) -> None
     )
 
 
+class BoxInterpolator:
+    """Average all source points inside each cell of a regular target grid.
+
+    For sources finer than the target (native ~5-9 km output onto 0.25°),
+    where point interpolation would keep one source point in every ~10 and
+    conservative weights are unaffordable.  Every point counts equally: within
+    one target cell the source cells of a HEALPix, Gaussian or lat/lon grid
+    have practically the same area.  Points are assigned by their centre, so
+    this is approximately, not exactly, conservative.
+
+    Target cells holding no source point (next to the poles) take the nearest
+    point within *influence_radius*.  NaNs are left out of the average; a cell
+    with fewer than half of its points valid is NaN.
+    """
+
+    method = "box"
+
+    def __init__(self, lon, lat, *, resolution, influence_radius=80_000.0,
+                 lon_bounds=(-180.0, 180.0), lat_bounds=(-90.0, 90.0)):
+        from nereus.core.grids import create_regular_grid
+        from scipy.sparse import csr_matrix
+
+        self.target_lon, self.target_lat = create_regular_grid(
+            resolution, lon_bounds=lon_bounds, lat_bounds=lat_bounds)
+        ny, nx = self.target_lon.shape
+        lon = np.asarray(lon, dtype=np.float64).ravel()
+        lat = np.asarray(lat, dtype=np.float64).ravel()
+        if lon.size != lat.size:
+            raise ValueError("box averaging needs one lon/lat pair per point")
+        dx = (lon_bounds[1] - lon_bounds[0]) / nx
+        dy = (lat_bounds[1] - lat_bounds[0]) / ny
+        ix = np.floor(((lon - lon_bounds[0]) % 360.0) / dx).astype(np.int64)
+        iy = np.floor((lat - lat_bounds[0]) / dy).astype(np.int64)
+        iy[lat == lat_bounds[1]] = ny - 1  # the pole itself
+        inside = (ix >= 0) & (ix < nx) & (iy >= 0) & (iy < ny)
+        src = np.flatnonzero(inside)
+        cell = iy[src] * nx + ix[src]
+
+        empty = np.flatnonzero(np.bincount(cell, minlength=ny * nx) == 0)
+        if empty.size:
+            tgt, near = self._nearest(lon, lat, empty, influence_radius)
+            cell = np.concatenate([cell, tgt])
+            src = np.concatenate([src, near])
+        self._matrix = csr_matrix(
+            (np.ones(src.size, dtype=np.float32), (cell, src)),
+            shape=(ny * nx, lon.size))
+        self._count = np.asarray(self._matrix.sum(axis=1)).ravel()
+        self._shape = (ny, nx)
+
+    def _nearest(self, lon, lat, empty, radius_m):
+        """(target cell, source point) pairs filling the *empty* cells."""
+        from scipy.spatial import cKDTree
+
+        def xyz(lo, la):
+            lo, la = np.deg2rad(lo), np.deg2rad(la)
+            return np.stack([np.cos(la) * np.cos(lo),
+                             np.cos(la) * np.sin(lo), np.sin(la)], axis=1)
+
+        t_lon = self.target_lon.ravel()[empty]
+        t_lat = self.target_lat.ravel()[empty]
+        # Only points near a latitude row with a gap can be the answer.
+        rows = np.unique(t_lat)
+        margin = np.rad2deg(radius_m / 6_371_000.0)
+        pos = np.searchsorted(rows, lat)
+        dist = np.minimum(
+            np.abs(lat - rows[np.clip(pos - 1, 0, rows.size - 1)]),
+            np.abs(lat - rows[np.clip(pos, 0, rows.size - 1)]))
+        cand = np.flatnonzero(dist <= margin)
+        if cand.size == 0:
+            return empty[:0], cand
+        d, j = cKDTree(xyz(lon[cand], lat[cand])).query(xyz(t_lon, t_lat))
+        ok = d <= radius_m / 6_371_000.0
+        return empty[ok], cand[j[ok]]
+
+    def __call__(self, data):
+        data = np.asarray(data)
+        n_src = self._matrix.shape[1]
+        if data.shape[-1] != n_src:  # (…, nlat, nlon)
+            data = data.reshape(*data.shape[:-2], n_src)
+        flat = data.reshape(-1, n_src)
+        out = np.empty((flat.shape[0], self._count.size))
+        for i, row in enumerate(flat):
+            valid = np.isfinite(row)
+            if valid.all():
+                num, den = self._matrix @ row.astype(np.float64), self._count
+            else:
+                num = self._matrix @ np.where(valid, row, 0.0).astype(np.float64)
+                den = self._matrix @ valid.astype(np.float64)
+            ok = (den > 0) & (den >= 0.5 * self._count)
+            out[i] = np.divide(num, den, out=np.full(num.shape, np.nan), where=ok)
+        return out.reshape(*data.shape[:-1], *self._shape)
+
+
+def _box_regrid(data, lon, lat, *, as_xarray=False, **kwargs):
+    """``method="box"`` branch of :func:`regrid`."""
+    import xarray as xr
+
+    from feather import provenance
+
+    lon_p, lat_p, _ = _mesh_if_rectilinear(data, lon, lat)
+    interp = BoxInterpolator(lon_p, lat_p, **kwargs)
+    provenance.emit("regrid", method="box", n_src=int(lon_p.size),
+                    target_resolution=kwargs.get("resolution"))
+    out = interp(data)
+    if as_xarray:
+        out = xr.DataArray(
+            out, dims=("lat", "lon") if out.ndim == 2 else None,
+            coords={"lat": interp.target_lat[:, 0],
+                    "lon": interp.target_lon[0, :]} if out.ndim == 2 else None)
+    return out, interp
+
+
 def regrid(data, lon=None, lat=None, *, method="nearest", **kwargs):
     """Drop-in for ``nereus.regrid`` that tolerates pole-inclusive grids.
 
     Accepts either source convention nereus does — scattered points, or
     rectilinear axes with ``(…, nlat, nlon)`` data.  Delegates unchanged for
-    every method other than ``"conservative"``.
+    every method other than ``"conservative"`` and ``"box"``
+    (:class:`BoxInterpolator`, cell averages of a finer source).
     """
     import nereus as nr
 
+    if method == "box":
+        return _box_regrid(data, lon, lat, **kwargs)
     if method != "conservative" or lon is None or lat is None:
         return nr.regrid(data, lon=lon, lat=lat, method=method, **kwargs)
 

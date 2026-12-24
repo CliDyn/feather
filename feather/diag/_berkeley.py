@@ -224,15 +224,15 @@ def land_fraction_on_grid(
 ) -> np.ndarray:
     """Sample a lat/lon land fraction onto an arbitrary target grid.
 
-    HEALPix targets are sampled point-wise (``lon``/``lat`` are per-cell
-    arrays); lat/lon targets are sampled on the axis outer product.  Nearest
+    HEALPix and Gaussian targets are sampled point-wise (``lon``/``lat`` are
+    per-cell arrays); lat/lon targets are sampled on the axis outer product.  Nearest
     neighbour throughout — a land mask must stay binary-ish, and bilinear
     would smear coastlines.
     """
     lon_t = np.asarray(lon).ravel() % 360.0
     lat_t = np.asarray(lat).ravel()
 
-    if grid_type == "healpix":
+    if grid_type != "latlon":
         sampled = frac.sel(
             lat=xr.DataArray(lat_t, dims="points"),
             lon=xr.DataArray(lon_t, dims="points"),

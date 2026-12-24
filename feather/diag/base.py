@@ -492,6 +492,12 @@ class DiagnosticBase(ABC):
 
         if default is None:
             default = self._regrid_method_default
+        n_box = self._n_target_points(resolution)
+        if (n_source and n_box and n_source >= 2 * n_box
+                and self.config.use_box_coarsening()):
+            return self._record_regrid_method(
+                variable, "box", "box", "source_finer_than_target",
+                n_source, resolution)
         flux = is_flux_variable(variable) if is_flux is None else is_flux
         if not flux:
             return self._record_regrid_method(
@@ -755,6 +761,7 @@ class DiagnosticBase(ABC):
         """Compute area-weighted global mean, dispatching by grid type.
 
         HEALPix: simple ``.mean("values")`` (equal-area cells).
+        Reduced Gaussian: weighted by the cell areas of each latitude row.
         Lat/lon: ``latlon_global_mean()`` with cos-lat weighting.
 
         Parameters
@@ -774,8 +781,22 @@ class DiagnosticBase(ABC):
             from feather.util.spatial import global_mean
             return global_mean(da)
 
+        if grid_type == "gaussian":
+            from feather.util.spatial import global_mean
+            return global_mean(da, self._gaussian_area(da))
+
         from feather.util.spatial import latlon_global_mean
         return latlon_global_mean(da)
+
+    @staticmethod
+    def _gaussian_area(da: "xr.DataArray") -> "xr.DataArray":
+        """Relative cell areas for a field on a reduced Gaussian grid."""
+        import xarray as xr
+
+        from feather.util.spatial import row_area_weights
+
+        dim = da["latitude"].dims[0]
+        return xr.DataArray(row_area_weights(da["latitude"].values), dims=dim)
 
     def _load_obs_var(
         self, variable: str, period: tuple[str, str] | None = None,

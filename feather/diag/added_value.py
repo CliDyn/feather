@@ -1155,7 +1155,7 @@ class AddedValueDiag(DiagnosticBase):
             #   regular lat/lon → 1-D lon/lat axes + 2-D (lat×lon) data
             lon_1d = np.asarray(lon)
             lat_1d = np.asarray(lat)
-            if grid_type == "healpix":
+            if grid_type != "latlon":
                 data_for_regrid = model_clim.values.ravel()
                 n_src = lon_1d.shape[0]
             else:

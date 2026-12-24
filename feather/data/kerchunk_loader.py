@@ -333,6 +333,14 @@ class KerchunkParquetLoader:
             Return temporal mean if True.
         """
         self._touched = []
+        if self._is_native_atmos(model) and (
+            variable in _ATMOS2D_DAILY_MIN or variable in _ATMOS2D_DAILY_MAX
+            or (variable in _ATMOS2D and table is not None
+                and table.lower() in _DAILY_TABLES)
+        ):
+            raise KeyError(
+                f"{variable!r} (table {table!r}): only monthly means are read "
+                f"on the native Gaussian grid ({model})")
         daily = table is not None and table.lower() in _DAILY_TABLES
         if daily and variable in _ATMOS2D:
             kname, scale = _ATMOS2D[variable]
@@ -370,8 +378,21 @@ class KerchunkParquetLoader:
             ds = self._open_store(model, "ocean2d")
             return np.asarray(ds["lon"]), np.asarray(ds["lat"])
 
+        if self._is_native_atmos(model) and variable not in _ATMOS3D:
+            ds = self._open_store(model, "atmos2d_native")
+            return np.asarray(ds["lon"]) % 360.0, np.asarray(ds["lat"])
+
         lon, lat = self._get_atmos_grid(model)
         return lon, lat
+
+    def _is_native_atmos(self, model: str) -> bool:
+        """True when *model*'s surface fields are read on the native grid.
+
+        Selected with ``grids: {sfc: gaussian}``.  Pressure-level and ocean
+        fields keep the 0.25° stores.
+        """
+        mc = self._config.model_configs.get(model)
+        return (getattr(mc, "grids", None) or {}).get("sfc") == "gaussian"
 
     # ------------------------------------------------------------------
     # Internal dispatch
@@ -418,6 +439,8 @@ class KerchunkParquetLoader:
 
     def _load_atmos2d_var(self, model: str, variable: str) -> xr.DataArray:
         kname, scale = _ATMOS2D[variable]
+        if self._is_native_atmos(model):
+            return self._load_atmos2d_native(model, variable, kname, scale)
         ds = self._open_store(model, "atmos2d")
 
         # Batched gr025 publishes the average-type 2-D fields daily only.
@@ -449,6 +472,33 @@ class KerchunkParquetLoader:
             name=variable,
             attrs={"units": raw.attrs.get("units", ""), "long_name": variable},
         )
+        return da
+
+    def _load_atmos2d_native(
+        self, model: str, variable: str, kname: str, scale: float,
+    ) -> xr.DataArray:
+        """Monthly 2-D field on the native reduced Gaussian grid, lazily.
+
+        Dims ``(time, values)`` with per-cell ``longitude``/``latitude``, the
+        layout of the HEALPix sources.  TCo1279 has 6.6 M cells, so a
+        480-month field (12 GB) must never be materialised here.
+        """
+        ds = self._open_store(model, "atmos2d_native")
+        raw = ds[kname]
+        data = raw.data.astype(np.float32)
+        da = xr.DataArray(
+            data, dims=("time", "values"),
+            coords={
+                "time": ds["time"].values,
+                "longitude": ("values", np.asarray(ds["lon"]) % 360.0),
+                "latitude": ("values", np.asarray(ds["lat"])),
+            },
+            name=variable,
+        )
+        da = da.where(da != np.float32(_ATMOS_FILL_VALUE))
+        if scale != 1.0:
+            da = da * np.float32(scale)
+        da.attrs = {"units": raw.attrs.get("units", ""), "long_name": variable}
         return da
 
     def _load_atmos2d_daily_min_var(
@@ -768,6 +818,12 @@ class KerchunkParquetLoader:
                 base / "atmos" / "gr025",
                 ["2D_daily_0.25deg_atmos_max.parq", "2D_daily_max.parq"],
                 "2D_daily*max.parq",
+            )
+        elif store_type == "atmos2d_native":
+            p = self._pick_store_file(
+                base / "atmos" / "native",
+                ["2D_monthly_native_atmos_avg.parq", "2D_monthly_avg.parq"],
+                "2D_monthly*avg.parq",
             )
         elif store_type == "atmos2d_native_daily_min":
             p = base / "atmos" / "native" / "2D_daily_native_atmos_min.parq"

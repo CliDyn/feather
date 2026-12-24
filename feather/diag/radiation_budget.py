@@ -1287,7 +1287,14 @@ class RadiationBudget(DiagnosticBase):
                     and first_var in _CMOR_NET_DERIVATIONS):
                 coord_var = _CMOR_NET_DERIVATIONS[first_var][0][0]
             try:
-                lon, lat = self._load_model_coords(model, coord_var)
+                try:
+                    # A model of another backend in a CMOR config (DestinE,
+                    # kerchunk) has the net flux itself, not its components.
+                    lon, lat = self._load_model_coords(model, first_var)
+                except (KeyError, FileNotFoundError):
+                    if coord_var == first_var:
+                        raise
+                    lon, lat = self._load_model_coords(model, coord_var)
             except (KeyError, FileNotFoundError):
                 # Primary backend lacks the coord var (e.g. r1's CMOR tree has
                 # no rsdt).  When the model_clim came from a supplementary
@@ -1303,7 +1310,7 @@ class RadiationBudget(DiagnosticBase):
 
             # For latlon grids, meshgrid 1D coord arrays to per-pixel arrays
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             n_src = np.asarray(lon).ravel().shape[0]

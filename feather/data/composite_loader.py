@@ -51,11 +51,41 @@ class _DestinECatalogAdapter:
 
         key = DataLoader.make_key(exp, cat_key, vinfo.domain)
         da = self._catalog.load_var(key, destine_var)
+        if self._config.get_data_source_type() == "cmor":
+            da = self._to_cmor(da, vinfo)
 
         if period and "time" in da.dims:
             da = da.sel(time=slice(period[0], period[1]))
         if time_mean and "time" in da.dims:
             da = da.mean("time")
+        return da
+
+    @staticmethod
+    def _to_cmor(da: xr.DataArray, vinfo) -> xr.DataArray:
+        """DestinE (IFS) conventions → CMOR, for configs whose default is CMOR.
+
+        Diagnostics apply one convention per config, taken from
+        ``data_source.type``.  When DestinE models sit next to CMOR ones, their
+        downward-positive ``hfss``/``hfls`` are negated and ocean
+        temperatures converted from K to °C.  Everything else already agrees.
+        """
+        from feather import provenance
+
+        attrs = dict(da.attrs)
+        if vinfo.cmor_obs_sign != 1.0:
+            da = da * vinfo.cmor_obs_sign
+            provenance.emit(
+                "convert", role="model", variable=vinfo.name,
+                op="cmor_sign_convention", factor=vinfo.cmor_obs_sign)
+        elif vinfo.name in ("tos", "thetao"):
+            da = da - 273.15
+            attrs["units"] = "degC"
+            provenance.emit(
+                "convert", role="model", variable=vinfo.name,
+                op="K_to_degC", offset=-273.15)
+        else:
+            return da
+        da.attrs = attrs
         return da
 
     def load_coords(

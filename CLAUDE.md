@@ -129,6 +129,7 @@ feather/                     # Package root
 | `configs/eerie_all_members_indices.yaml` | EERIE 10-member daily temperature extremes vs ERA5: tropical nights, heatwaves (+ `_change`), `temp_extremes_change`, and the 14 ETCCDI `temp_extremes_indices` vs daily CMIP6 |
 | `configs/eerie_10_mems_marine_heatwaves.yaml` | EERIE 10 members (7 with daily SST) — `marine_heatwaves` (Hobday 2016 / de Toma et al. 2026) 1982–2014 vs OISST v2.1 + ERA5 daily SST and daily CMIP6 Oday/tos, `per_family`; `marine_heatwaves_subsurface` on FESOM r1 + ICON r1 daily thetao |
 | `configs/eerie_10_mems_ssh.yaml` | EERIE 10 members — `ssh_variability` 1993–2014 vs AVISO: daily (8 members with daily `zos`) and monthly (10 members + CMIP6 `Omon/zos` on 1°), `per_family` |
+| `configs/ifs_fesom_eerie_destine.yaml` | IFS-FESOM DestinE (1 run) vs EERIE (r1 0.25°, r2/r3 native Gaussian atmosphere), 1990–2014, CMIP6 + HighResMIP benchmarks, original-grid figures |
 | `configs/obs_only.yaml` | Observation-only intercomparison (ERA5/Berkeley/MSWEP/CHIRPS/CRU; no models) |
 | `Dockerfile`, `docker/` | Container image (Docker + Singularity); `docker/README.md` for usage |
 | `.github/workflows/docker.yml` | Build, smoke-test, push image to GHCR (`:latest` from main, `:sha-<short>`) |
@@ -195,7 +196,7 @@ models:
 
 | Method | Returns | Default |
 |--------|---------|---------|
-| `get_grid_type(model, domain)` | `"healpix"` or `"latlon"` | `"healpix"` |
+| `get_grid_type(model, domain)` | `"healpix"`, `"latlon"` or `"gaussian"` | `"healpix"` |
 | `get_model_color(model)` | hex color string | palette cycle |
 | `get_period()` | `(start, end)` tuple | `("1990", "2014")` |
 | `get_experiment()` | experiment string | `"baseline_hist"` |
@@ -884,6 +885,15 @@ If your data format is not supported, create a new loader class (see `GRIBLoader
 - `nereus.precip_resolution` now sets it; unset → obs native (original behaviour). `FeatherConfig.get_precip_resolution(default)`.
 - **EERIE configs use 0.25°** (models are 0.25°, so this compares like with like and coarsens MSWEP conservatively rather than refining models). **DestinE configs use 0.1°** (runs are ~5 km, finer than the obs).
 - Note this is deliberately *not* `nereus.resolution` — every config declares that as 0.25, so it cannot distinguish the two cases.
+
+### Native Gaussian grids, box coarsening, original-grid figures
+- **Grid type `gaussian`** (`grids: {sfc: gaussian}`): one lon/lat per cell like HEALPix (dim `values`, coords `latitude`/`longitude`) but not equal-area. Global/zonal means and the precipitation PDF use `util/spatial.py:row_area_weights()`. In diagnostics test `grid_type == "latlon"` (needs a meshgrid) or `!= "latlon"` (point list), **not** `"healpix"`. Supported by the atmosphere diagnostics (`global_biases`, `global_trends`, `climate_variability`, `temperature_berkeley`, `precipitation_mswep`, `radiation_budget`, `timeseries`, `seasonal_cycle`, `added_value`); the ocean/sea-ice ones still know HEALPix and lat/lon only.
+- `KerchunkParquetLoader` then reads `atmos/native/2D_monthly_native_atmos_avg.parq` lazily (TCo1279, 6,599,680 cells; 480 months = 12 GB). Monthly means only: daily tables and `tasmin`/`tasmax` raise `KeyError`; pressure levels and ocean stay on gr025.
+- **EERIE IFS-FESOM2-SR native output**: atmosphere for r2/r3 only. The r1 native atmosphere stores under `kerchunks_pp_batched` still exist but their source files (`/work/kd0956/transfer/IFS-FESOM2/…/atmos_native_2D_*_avg`) are deleted (2026-12). r1 native ocean covers 1950–1969; r2/r3 have none.
+- **`nereus.coarsen: box`** (default `point` = old behaviour): sources with ≥ 2× the points of the target are averaged over each target cell (`util/regrid.py:BoxInterpolator`, method name `"box"` out of `_regrid_method_for`, for flux and non-flux variables). 1–2 s for 6.6–12.6 M points. Approximately conservative (points assigned by centre): global-mean `tas` changes by < 0.001 K. Cells without a point (poles) take the nearest one; < 50 % valid points → NaN. 0.25° sources are unaffected.
+- **Mixed DestinE + CMOR configs**: set `data_source.type: cmor`; `_DestinECatalogAdapter._to_cmor()` negates DestinE `hfss`/`hfls` and converts `tos`/`thetao` to °C, because the diagnostics take one convention per config. With `destine_catalog` as the default nothing is converted (`ifs_fesom_combined.yaml`).
+- **`project.native_maps`** (`diag/_native_maps.py`, off by default): `global_biases` adds `{var}_{period}_native_combined` (global) and `_native_regions` (zooms) with every dataset on its own grid; each display pixel shows the nearest source point. Sorted ahead of the bias maps on the website (`SiteGenerator._figure_sort_key`).
+- Tests: `tests/test_native_grids.py`.
 
 ### Per-grid interpolator cache
 - When models have different grid sizes (e.g., nside=1024 vs nside=128, or different lat/lon resolutions), each grid needs its own nereus interpolator

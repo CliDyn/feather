@@ -29,6 +29,7 @@ from feather.diag.registry import register
 from feather.plot.lines import plot_taylor_diagram
 from feather.plot.maps import plot_combined_bias_map, plot_combined_map
 from feather.plot.styles import OBS_COLOR
+from feather.util.regrid import regrid as fregrid
 from feather.util.spatial import (
     compute_latlon_areas,
     latlon_global_mean,
@@ -503,7 +504,7 @@ class TemperatureBerkeley(DiagnosticBase):
             lon, lat = model_coords[model]
 
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             model_clim = climatology(model_data, self.period).compute()
@@ -518,11 +519,15 @@ class TemperatureBerkeley(DiagnosticBase):
             grid_key = self._grid_signature(lon, lat)
             if grid_key not in _interp_cache:
                 logger.info("  Building nereus interpolator (%d pts)...", n_src)
-                annual_regrid, interp = nr.regrid(
+                annual_regrid, interp = fregrid(
                     model_clim.values.ravel(),
                     lon=np.asarray(lon).ravel(),
                     lat=np.asarray(lat).ravel(),
                     resolution=obs_res,
+                    method=self._regrid_method_for(
+                        "tas", np.asarray(lon).size,
+                        resolution=obs_res, default="nearest",
+                    ),
                     influence_radius=influence_radius,
                     lon_bounds=(0.0, 360.0),
                     as_xarray=True,
@@ -1180,8 +1185,12 @@ class TemperatureBerkeley(DiagnosticBase):
             lon, lat = shared["model_coords"][model]
             clim = climatology(da, self.period).compute()
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type == "healpix":
-                zm = zonal_mean(clim, lat)
+            if grid_type != "latlon":
+                zm = zonal_mean(
+                    clim, lat,
+                    weights=(self._gaussian_area(clim)
+                             if grid_type == "gaussian" else None),
+                )
             else:
                 lon_dim = "lon" if "lon" in clim.dims else "longitude"
                 zm = clim.mean(lon_dim)
@@ -1332,17 +1341,21 @@ class TemperatureBerkeley(DiagnosticBase):
         for model, trend in model_trends_native.items():
             lon, lat = model_coords[model]
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             n_src = np.asarray(lon).ravel().shape[0]
             grid_key = self._grid_signature(lon, lat)
             if grid_key not in _trend_interp_cache:
-                regridded, interp = nr.regrid(
+                regridded, interp = fregrid(
                     trend.values.ravel(),
                     lon=np.asarray(lon).ravel(),
                     lat=np.asarray(lat).ravel(),
                     resolution=resolution,
+                    method=self._regrid_method_for(
+                        "tas", np.asarray(lon).size,
+                        resolution=resolution, default="nearest",
+                    ),
                     influence_radius=influence_radius,
                     lon_bounds=(0.0, 360.0),
                     as_xarray=True,
@@ -1682,16 +1695,20 @@ class TemperatureBerkeley(DiagnosticBase):
             lon, lat = model_coords[model]
 
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             # Annual
             model_annual = climatology(model_data, self.period).compute()
-            regridded, _ = nr.regrid(
+            regridded, _ = fregrid(
                 model_annual.values.ravel(),
                 lon=np.asarray(lon).ravel(),
                 lat=np.asarray(lat).ravel(),
                 resolution=abs(float(obs_lats[1] - obs_lats[0])),
+                method=self._regrid_method_for(
+                    "tas", np.asarray(lon).size,
+                    resolution=abs(float(obs_lats[1] - obs_lats[0])), default="nearest",
+                ),
                 influence_radius=influence_radius,
                 lon_bounds=(0.0, 360.0),
                 as_xarray=True,
@@ -1708,11 +1725,15 @@ class TemperatureBerkeley(DiagnosticBase):
             for season in ["DJF", "MAM", "JJA", "SON"]:
                 if season in model_seas.data_vars and season in obs_seasonal.data_vars:
                     ms = model_seas[season].compute()
-                    ms_regridded, _ = nr.regrid(
+                    ms_regridded, _ = fregrid(
                         ms.values.ravel(),
                         lon=np.asarray(lon).ravel(),
                         lat=np.asarray(lat).ravel(),
                         resolution=abs(float(obs_lats[1] - obs_lats[0])),
+                        method=self._regrid_method_for(
+                            "tas", np.asarray(lon).size,
+                            resolution=abs(float(obs_lats[1] - obs_lats[0])), default="nearest",
+                        ),
                         influence_radius=influence_radius,
                         lon_bounds=(0.0, 360.0),
                         as_xarray=True,

@@ -416,7 +416,7 @@ class PrecipitationMSWEP(DiagnosticBase):
             lon, lat = model_coords[model]
 
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             model_clim = climatology(model_data, self.period).compute()
@@ -1249,8 +1249,12 @@ class PrecipitationMSWEP(DiagnosticBase):
             lon, lat = shared["model_coords"][model]
             clim = climatology(da, self.period).compute()
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type == "healpix":
-                zm = zonal_mean(clim, lat)
+            if grid_type != "latlon":
+                zm = zonal_mean(
+                    clim, lat,
+                    weights=(self._gaussian_area(clim)
+                             if grid_type == "gaussian" else None),
+                )
             else:
                 lon_dim = "lon" if "lon" in clim.dims else "longitude"
                 zm = clim.mean(lon_dim)
@@ -1401,7 +1405,9 @@ class PrecipitationMSWEP(DiagnosticBase):
         for model, da in shared["model_monthly"].items():
             clim = climatology(da, self.period).compute()
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type == "healpix":
+            if grid_type == "gaussian":
+                area = self._gaussian_area(clim).values
+            elif grid_type != "latlon":
                 # Equal-area cells -> uniform weights
                 area = np.ones(clim.values.ravel().shape)
             else:

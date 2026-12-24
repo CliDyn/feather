@@ -219,7 +219,7 @@ class GlobalTrends(DiagnosticBase):
 
             # For latlon grids, meshgrid 1D coord arrays to per-pixel arrays
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             # Compute annual means, materialise dask, then trend

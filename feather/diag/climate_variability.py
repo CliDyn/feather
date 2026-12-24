@@ -193,7 +193,7 @@ class ClimateVariability(DiagnosticBase):
 
             # For latlon grids, meshgrid 1D coord arrays
             grid_type = self.config.get_grid_type(model, self.domain)
-            if grid_type != "healpix":
+            if grid_type == "latlon":
                 lon, lat = np.meshgrid(lon, lat)
 
             # Slice to period, deseason, compute, detrend, std
