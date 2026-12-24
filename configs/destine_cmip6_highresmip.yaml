@@ -125,6 +125,10 @@ obs_datasets:
       analysed_sst: "ESA-CCI-L4_v3.0.1_monthly_1990_2014_sst.nc"
       timemean: "ESA-CCI-L4_v3.0.1_timemean_1990_2014_sst.nc"
       ymonmean: "ESA-CCI-L4_v3.0.1_ymonmean_1990_2014_sst.nc"
+  HADISST:
+    path: "/work/bm1344/AWI/OBS/hadisst"
+    variables:
+      sst: "HadISST_sst.nc"
   # Monthly means of the ICDC daily OSI-SAF v3.0 files (CDR to 2020, ICDR from
   # 2021), scripts/osisaf_derive_siconc_monthly.sh; thin months left out.
   OSI_SAF:
