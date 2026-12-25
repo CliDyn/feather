@@ -204,6 +204,11 @@ benchmarks:
     influence_radius: 80000
     ensemble_mode: one_per_model
 
+# AR6-region Added Value: regions where at least 3 (majority) or 2 of the 4
+# runs beat the benchmark mean. The default [6, 3] suits 10 members.
+added_value:
+  region_thresholds: [3, 2]
+
 ocean_3d:
   depth_levels:
     IFS-FESOM-DestinE: [2.5, 7.5, 12.5, 17.5, 22.5, 27.5, 32.5, 37.5, 42.5, 47.5, 52.5, 57.5, 62.5, 67.5, 72.5, 77.5, 82.5, 87.5, 92.5, 97.5, 105, 115, 125, 135, 145, 155, 165, 175, 185, 195, 210, 230, 250, 270, 290, 320, 360, 400, 440, 480, 520, 560, 600, 640, 710, 810, 950, 1110, 1255, 1415, 1600, 1810, 2035, 2275, 2525, 2775, 3025, 3275, 3525, 3775, 4025, 4275, 4525, 4775, 5025, 5275, 5525, 5825, 6175]
@@ -250,6 +255,8 @@ website:
   subtitle: "IFS-FESOM DestinE (~5 km) and EERIE (~9 km, 3 members) vs observations, CMIP6 and HighResMIP (1990-2014)"
   group_order:
     - evaluation
+    - ar6_regions
+    - ocean_added_value
     - temperature
     - precipitation
     - radiation
@@ -258,6 +265,8 @@ website:
     - ocean_3d
   group_labels:
     evaluation: "Global Biases"
+    ar6_regions: "AR6 Regions"
+    ocean_added_value: "Ocean Added Value"
     temperature: "Temperature"
     precipitation: "Precipitation"
     radiation: "Radiation Budget"

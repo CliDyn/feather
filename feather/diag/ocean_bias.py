@@ -34,7 +34,6 @@ import logging
 from typing import Any
 
 import numpy as np
-import nereus as nr
 import xarray as xr
 
 from feather.diag import _families
@@ -42,6 +41,7 @@ from feather.diag.netcdf_export import (
     export_biasmap_individual_netcdf,
     export_biasmap_netcdf,
 )
+from feather.util.regrid import regrid as fregrid
 from feather.util.temporal import climatology, seasonal_climatology
 
 logger = logging.getLogger(__name__)
@@ -220,6 +220,7 @@ def regrid_scatter(
     curvilinear (2-D nav_lat/nav_lon) and polar (EASE2) grids alike.
     Any singleton non-spatial dimension (e.g. a length-1 ``time`` on the
     ESA-CCI ``timemean`` field) is dropped first so the data is genuinely 2-D.
+    ``method="box"`` averages all source points in each target cell.
     """
     da = da.squeeze(drop=True)
     lat_name, lon_name = latlon_names(da)
@@ -241,9 +242,10 @@ def regrid_scatter(
         int(vals.shape[0]),
         round(float(np.nanmin(src_lat)), 3),
         round(float(np.nanmax(src_lat)), 3),
+        method,
     )
     if key not in cache:
-        _, cache[key] = nr.regrid(
+        _, cache[key] = fregrid(
             vals, lon=src_lon, lat=src_lat,
             resolution=resolution, method=method,
             influence_radius=influence_radius, lon_bounds=(-180.0, 180.0),
@@ -514,9 +516,14 @@ def compute_ocean_fields(
             logger.warning("  %s not available for %s — skipping", var, model)
             continue
         da = prep_ocean_field(config, da, var, model=model)
+        clim = climatology(da, mperiod).compute()
+        # Sources much finer than the grid (DestinE, ~5 km) are averaged over
+        # each target cell when ``nereus.coarsen: box`` is set.
+        model_method = diag._regrid_method_for(
+            var, clim.size, is_flux=False, resolution=res, default=method)
         annual = regrid_scatter(
-            climatology(da, mperiod).compute(), target_lats, target_lons,
-            res, ir, model_cache, method=method,
+            clim, target_lats, target_lons,
+            res, ir, model_cache, method=model_method,
         )
         entry = {
             "annual_regrid": annual,
@@ -530,7 +537,7 @@ def compute_ocean_fields(
             if s in model_seasonal:
                 sr = regrid_scatter(
                     model_seasonal[s].compute(), target_lats, target_lons,
-                    res, ir, model_cache, method=method,
+                    res, ir, model_cache, method=model_method,
                 )
                 entry["seasonal_regrids"][s] = sr
                 entry["seasonal_biases"][s] = sr - obs_fields[s]

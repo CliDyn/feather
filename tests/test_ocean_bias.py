@@ -290,3 +290,74 @@ class TestSeasons:
             _FakeEsaYmon(), target_res=1.0,
             seasons=("DJF", "MAM", "JJA", "SON"))
         assert set(out) == {"annual", "DJF", "MAM", "JJA", "SON"}
+
+
+# ── Averaging of fine ocean sources (nereus.coarsen: box) ────────────
+
+
+class TestBoxCoarsening:
+    """Evaluated models much finer than the grid are averaged, others not."""
+
+    RES = 10.0  # 648 target cells
+
+    def _run(self, minimal_config, monkeypatch, coarsen):
+        import dataclasses
+
+        import healpy as hp
+        import pandas as pd
+
+        from feather.diag.ocean_sst import OceanSST
+
+        time = pd.date_range("2000-01-01", periods=12, freq="MS")
+
+        def healpix(nside):
+            lon, lat = hp.pix2ang(nside, np.arange(12 * nside**2), lonlat=True)
+            # Cell-to-cell noise of zero mean on top of a constant 10 degC.
+            vals = 10.0 + np.where(np.arange(lon.size) % 2, 1.0, -1.0)
+            vals[(lon > 40) & (lon < 80) & (np.abs(lat) < 20)] = np.nan  # land
+            return xr.DataArray(
+                np.broadcast_to(vals, (12, lon.size)).copy(),
+                dims=("time", "values"), attrs={"units": "degC"},
+                coords={"time": time, "longitude": ("values", lon),
+                        "latitude": ("values", lat)})
+
+        data = {"fine": healpix(32), "coarse": healpix(8)}  # 12288, 768
+        cfg = dataclasses.replace(
+            minimal_config, models=list(data),
+            nereus={"resolution": self.RES, "influence_radius": 2_000_000,
+                    "coarsen": coarsen})
+        lat, lon = ob.common_grid(cfg)
+        obs = _latlon(10.0, lat, lon)
+        monkeypatch.setattr(
+            ob, "load_ocean_obs_on_target",
+            lambda *a, **k: {p: obs for p in ob.periods_for_config(cfg)})
+
+        bench = SimpleNamespace(
+            label="CMIP6 MMM", get_member_pairs=lambda: [("M", "r1")],
+            load_var_for_model_var=lambda *a, **k: _latlon(11.0, lat, lon))
+        diag = OceanSST(None, None, cfg)
+        monkeypatch.setattr(
+            diag, "_load_model_var", lambda m, v, period=None: data[m])
+        out = ob.compute_ocean_fields(
+            diag, "tos", ("2000", "2000"), benchmarks=[bench],
+            obs_name="HADISST")
+        return out["models"]
+
+    def test_fine_source_averaged(self, minimal_config, monkeypatch):
+        models = self._run(minimal_config, monkeypatch, "box")
+        fine = models["fine"]
+        for bias in (fine["annual_bias"], fine["seasonal_biases"]["DJF"]):
+            mid = bias.sel(lat=slice(-60, 60))
+            assert float(np.abs(mid).mean()) < 0.3  # noise averaged out
+            assert np.isnan(bias.sel(lat=5, lon=65))  # land, on the 0-360 axis
+            assert np.isfinite(bias.sel(lat=5, lon=295))
+        # Coarser than 2x the grid: still a single source point per cell.
+        coarse = models["coarse"]["annual_bias"].values
+        np.testing.assert_allclose(
+            np.abs(coarse[np.isfinite(coarse)]), 1.0, atol=1e-5)
+
+    def test_off_by_default(self, minimal_config, monkeypatch):
+        models = self._run(minimal_config, monkeypatch, "point")
+        fine = models["fine"]["annual_bias"].values
+        np.testing.assert_allclose(
+            np.abs(fine[np.isfinite(fine)]), 1.0, atol=1e-5)
