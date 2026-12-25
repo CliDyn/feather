@@ -28,6 +28,7 @@ from feather.diag.temperature_berkeley import TemperatureBerkeley
 from feather.plot.lines import plot_taylor_diagram
 from feather.plot.maps import plot_combined_bias_map
 from feather.plot.styles import benchmark_color
+from feather.util.regrid import regrid as fregrid
 from feather.util.spatial import compute_latlon_areas
 from feather.util.temporal import (
     climatology,
@@ -150,9 +151,12 @@ class SSTHadISST(OceanSST):
                 lon, lat = np.meshgrid(lon, lat)
             key = _grid_signature(lon, lat)
             if key not in cache:
-                regridded, interp = nr.regrid(
+                regridded, interp = fregrid(
                     trend.values.ravel(),
                     lon=np.asarray(lon).ravel(), lat=np.asarray(lat).ravel(),
+                    method=self._regrid_method_for(
+                        "tos", trend.size, is_flux=False,
+                        resolution=resolution, default="nearest"),
                     resolution=resolution, influence_radius=ir,
                     lon_bounds=(0.0, 360.0), as_xarray=True,
                 )
@@ -368,9 +372,12 @@ class SSTHadISST(OceanSST):
         res = abs(float(obs_lats[1] - obs_lats[0]))
 
         def _regrid(field, lon, lat):
-            out, _ = nr.regrid(
+            out, _ = fregrid(
                 field.values.ravel(),
                 lon=np.asarray(lon).ravel(), lat=np.asarray(lat).ravel(),
+                method=self._regrid_method_for(
+                    "tos", field.size, is_flux=False, resolution=res,
+                    default="nearest"),
                 resolution=res, influence_radius=ir,
                 lon_bounds=(0.0, 360.0), as_xarray=True)
             return xr.DataArray(out, dims=("lat", "lon"),

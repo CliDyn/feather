@@ -22,6 +22,7 @@ from feather.diag import _families
 from feather.diag.base import DiagnosticBase
 from feather.diag.registry import register
 from feather.plot.styles import ENS_COLOR, OBS_COLOR
+from feather.util.regrid import regrid as fregrid
 from feather.util.spatial import (
     latlon_global_mean,
     zonal_mean,
@@ -393,8 +394,6 @@ class OceanSST(DiagnosticBase):
 
     def _compute_bias_maps(self, model_monthly, model_coords):
         """Compute annual/DJF/JJA bias maps on a common grid."""
-        import nereus as nr
-
         from feather.util.spatial import compute_latlon_areas
 
         logger.info("Computing SST bias maps...")
@@ -478,11 +477,15 @@ class OceanSST(DiagnosticBase):
             # grids (e.g. GRIB TCO399 ~25 km) and leaves NaN holes.
             n_src = regrid_lon.ravel().shape[0]
             if n_src not in _model_interp_cache:
-                _, interp = nr.regrid(
+                # Sources much finer than the grid (DestinE, ~5 km) are
+                # averaged per target cell when ``nereus.coarsen: box``.
+                _, interp = fregrid(
                     model_clim_annual.values.ravel(),
                     lon=regrid_lon.ravel(), lat=regrid_lat.ravel(),
                     resolution=resolution,
-                    method=self._regrid_method,
+                    method=self._regrid_method_for(
+                        "tos", n_src, is_flux=False, resolution=resolution,
+                        default=self._regrid_method),
                     influence_radius=self._influence_radius,
                     lon_bounds=(-180.0, 180.0),
                     as_xarray=True,
@@ -536,12 +539,15 @@ class OceanSST(DiagnosticBase):
                         obs_dlat * 111_000.0 * 1.5,
                     )
 
-                    _, obs_interpolator = nr.regrid(
+                    _, obs_interpolator = fregrid(
                         obs_timemean.values.ravel(),
                         lon=obs_lons_2d.ravel(),
                         lat=obs_lats_2d.ravel(),
                         resolution=resolution,
-                        method=self._regrid_method,
+                        method=self._regrid_method_for(
+                            "tos", obs_lats_2d.size, is_flux=False,
+                            resolution=resolution,
+                            default=self._regrid_method),
                         influence_radius=obs_ir,
                         lon_bounds=(-180.0, 180.0),
                         as_xarray=True,

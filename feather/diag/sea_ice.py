@@ -1707,11 +1707,11 @@ class SeaIceDiag(DiagnosticBase):
     ]:
         """Regrid obs and models to a common grid; return polar-subset biases.
 
-        Uses nr.regrid() to build a common regular lat/lon grid, then restricts
+        Uses regrid() to build a common regular lat/lon grid, then restricts
         to the polar cap (lat ≥ 50° for NH, lat ≤ -50° for SH) for efficiency.
         Model interpolators are cached per source grid size.
         """
-        import nereus as nr
+        from feather.util.regrid import regrid as fregrid
 
         resolution = float(self.config.nereus.get("resolution", 0.25))
         influence_radius = float(
@@ -1734,7 +1734,7 @@ class SeaIceDiag(DiagnosticBase):
             obs_lon = np.where(obs_lon < 0, obs_lon + 360.0, obs_lon)
 
             if obs_interp is None:
-                _, obs_interp = nr.regrid(
+                _, obs_interp = fregrid(
                     obs_vals.ravel(),
                     lon=obs_lon.ravel(),
                     lat=obs_lat.ravel(),
@@ -1801,10 +1801,13 @@ class SeaIceDiag(DiagnosticBase):
                 clim_vals = clim.values.ravel()
 
                 if grid_key not in _model_interp_cache:
-                    _, m_interp = nr.regrid(
+                    _, m_interp = fregrid(
                         clim_vals,
                         lon=src_lon,
                         lat=src_lat,
+                        method=self._regrid_method_for(
+                            var, n_src, is_flux=False,
+                            resolution=resolution, default="nearest"),
                         resolution=resolution,
                         influence_radius=influence_radius,
                         lon_bounds=(0.0, 360.0),

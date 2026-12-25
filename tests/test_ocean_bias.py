@@ -361,3 +361,111 @@ class TestBoxCoarsening:
         fine = models["fine"]["annual_bias"].values
         np.testing.assert_allclose(
             np.abs(fine[np.isfinite(fine)]), 1.0, atol=1e-5)
+
+
+class TestBoxCoarseningFigures:
+    """The maps of ocean_sst, sst_hadisst and sea_ice average the same way."""
+
+    @staticmethod
+    def _noisy(scale=1.0, base=10.0, trend=0.0):
+        """24 months on nside 16 (3072 cells) with +-1 cell-to-cell noise."""
+        import healpy as hp
+        import pandas as pd
+
+        lon, lat = hp.pix2ang(16, np.arange(3072), lonlat=True)
+        noise = scale * np.where(np.arange(lon.size) % 2, 1.0, -1.0)
+        years = np.arange(24)[:, None] / 12
+        time = pd.date_range("2000-01-01", periods=24, freq="MS")
+        da = xr.DataArray(
+            base + noise + trend * noise * years, dims=("time", "values"),
+            attrs={"units": "degC"},
+            coords={"time": time, "longitude": ("values", lon),
+                    "latitude": ("values", lat)})
+        return da, lon, lat
+
+    @staticmethod
+    def _diag(cls, cfg, coarsen):
+        import dataclasses
+
+        cfg = dataclasses.replace(
+            cfg, models=["m"],
+            nereus={"resolution": 10.0, "influence_radius": 2_000_000,
+                    "ocean_influence_radius": 2_000_000, "coarsen": coarsen})
+        return cls(None, None, cfg, period=("2000", "2001"))
+
+    @staticmethod
+    def _spread(field):
+        """Mean |value| between 60S and 60N."""
+        return float(np.abs(field.sel(lat=slice(-60, 60))).mean())
+
+    def _check(self, spread, coarsen, noise=1.0):
+        if coarsen == "box":
+            assert spread < 0.5 * noise
+        else:
+            assert spread == pytest.approx(noise, rel=1e-3)
+
+    @pytest.mark.parametrize("coarsen", ["box", "point"])
+    def test_sst_bias_maps(self, minimal_config, monkeypatch, coarsen):
+        from feather.diag.ocean_sst import OceanSST
+
+        d = self._diag(OceanSST, minimal_config, coarsen)
+        da, lon, lat = self._noisy()
+        # Observations finer than the grid (ESA-CCI) are averaged as well.
+        olat, olon = np.arange(-89, 90, 2.0), np.arange(1, 360, 2.0)
+        obs = _latlon(10.0, olat, olon)
+        obs = obs + xr.DataArray(np.where(np.arange(180) % 2, 1.0, -1.0),
+                                 dims="lon")
+        monkeypatch.setattr(d, "_load_obs_timemean", lambda: obs)
+        monkeypatch.setattr(d, "_load_obs_ymonmean", lambda: obs.expand_dims(
+            month=np.arange(1, 13)))
+        out = d._compute_bias_maps({"m": da}, {"m": (lon, lat)})
+        obs_spread = self._spread(out["periods"]["annual"]["obs_common"] - 10)
+        self._check(obs_spread, coarsen)
+        for season in ("annual", "djf"):
+            model = (out["models"]["m"][season]["bias"]
+                     + out["periods"][season]["obs_common"] - 10)
+            self._check(self._spread(model), coarsen)
+
+    @pytest.mark.parametrize("coarsen", ["box", "point"])
+    def test_hadisst_trends_and_taylor(
+            self, minimal_config, monkeypatch, coarsen):
+        from feather.diag import sst_hadisst as sh
+
+        d = self._diag(sh.SSTHadISST, minimal_config, coarsen)
+        da, lon, lat = self._noisy(trend=1.0)
+        olat, olon = np.arange(-85, 90, 10.0), np.arange(5, 360, 10.0)
+        obs = (_latlon(10.0, olat, olon)
+               * xr.ones_like(da.isel(values=0, drop=True))
+               ).transpose("time", "lat", "lon")
+        shared = {"obs": obs, "model_monthly": {"m": da},
+                  "model_coords": {"m": (lon, lat)}}
+
+        trend = d._compute_trends(shared)["model_trends"]["m"]
+        self._check(self._spread(trend), coarsen, noise=10.0)  # per decade
+
+        seen = []
+        monkeypatch.setattr(sh, "_pattern_correlation",
+                            lambda m, o, a: seen.append(m) or 1.0)
+        monkeypatch.setattr(sh, "_std_ratio", lambda m, o, a: 1.0)
+        d._compute_taylor(shared)
+        assert seen
+        noise = 1.0 + 11.5 / 12  # noise amplitude averaged over 2 years
+        self._check(self._spread(seen[0] - 10), coarsen, noise=noise)
+
+    @pytest.mark.parametrize("coarsen", ["box", "point"])
+    def test_sea_ice_bias(self, minimal_config, monkeypatch, coarsen):
+        from feather.diag.sea_ice import SeaIceDiag
+
+        d = self._diag(SeaIceDiag, minimal_config, coarsen)
+        da, lon, lat = self._noisy(scale=0.4, base=0.5)
+        olon, olat = np.meshgrid(np.arange(5, 360, 10.0),
+                                 np.arange(55, 90, 10.0))
+        monkeypatch.setattr(d, "_load_obs_spatial", lambda *a: (
+            np.full(olat.shape, 0.5), olon, olat))
+        monkeypatch.setattr(d, "_load_model_var", lambda *a, **k: da)
+        monkeypatch.setattr(d, "_load_model_coords", lambda *a: (lon, lat))
+        monkeypatch.setattr(d, "_validate_sea_ice_units", lambda m, x, v: x)
+        _, biases, _, plat, _ = d._build_polar_bias_data("siconc", "np", [3])
+        # The rows next to the pole hold too few points to average.
+        spread = float(np.nanmean(np.abs(biases["m"][3][plat < 70])))
+        self._check(spread, coarsen, noise=0.4)
