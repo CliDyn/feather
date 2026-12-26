@@ -188,7 +188,9 @@ def surface_sa_to_sp(config, da2d: xr.DataArray, model: str) -> xr.DataArray:
     lat_name, lon_name = latlon_names(da2d)
     lat = np.asarray(da2d[lat_name].values)
     lon = np.asarray(da2d[lon_name].values)
-    if lat.ndim == 1 and lon.ndim == 1:
+    # Mesh the axes of a lat/lon grid only.  HEALPix also has 1-D lat/lon, but
+    # one pair per cell: meshing those needs n_cells**2 values (300+ GB).
+    if lat_name in da2d.dims and lon_name in da2d.dims:
         lon2d, lat2d = np.meshgrid(lon, lat)
     else:
         lon2d, lat2d = lon, lat

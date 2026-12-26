@@ -469,3 +469,35 @@ class TestBoxCoarseningFigures:
         # The rows next to the pole hold too few points to average.
         spread = float(np.nanmean(np.abs(biases["m"][3][plat < 70])))
         self._check(spread, coarsen, noise=0.4)
+
+
+class TestAbsoluteSalinity:
+    CFG = SimpleNamespace(
+        model_configs={"nemo": SimpleNamespace(absolute_salinity=True)})
+
+    def test_healpix_points_not_meshed(self, monkeypatch):
+        """HEALPix lat/lon are one pair per cell (IFS-NEMO in DestinE)."""
+        gsw = pytest.importorskip("gsw")
+        import healpy as hp
+
+        nside = 8
+        lon, lat = hp.pix2ang(nside, np.arange(12 * nside**2), lonlat=True)
+        da = xr.DataArray(
+            np.full((3, lon.size), 35.0), dims=("time", "values"),
+            coords={"longitude": ("values", lon), "latitude": ("values", lat)})
+
+        def no_mesh(*a, **k):
+            raise AssertionError("HEALPix coordinates must not be meshed")
+
+        monkeypatch.setattr(ob.np, "meshgrid", no_mesh)
+        out = ob.surface_sa_to_sp(self.CFG, da, "nemo")
+        assert out.dims == da.dims
+        np.testing.assert_allclose(
+            out.values[1], gsw.SP_from_SA(np.full(lon.size, 35.0), 0, lon, lat))
+
+    def test_latlon_grid_still_meshed(self):
+        gsw = pytest.importorskip("gsw")
+        lats, lons = np.array([-40.0, 0.0, 40.0]), np.array([20.0, 200.0])
+        out = ob.surface_sa_to_sp(self.CFG, _latlon(35.0, lats, lons), "nemo")
+        assert float(out.sel(lat=40, lon=200)) == pytest.approx(
+            float(gsw.SP_from_SA(35.0, 0, 200.0, 40.0)))
