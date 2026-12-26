@@ -64,6 +64,9 @@ OCEAN_OBS_DIAG: dict[str, str] = {
     "OSI_SAF": "sea_ice",
 }
 
+#: Variables whose benchmark stores hold the full water column.
+_DEPTH_VARS = ("thetao", "so")
+
 #: Display units for the exported bias fields (AV is dimensionless, but the
 #: NetCDF records physical units for the climatology/bias fields).
 OCEAN_UNITS: dict[str, str] = {
@@ -458,6 +461,40 @@ def load_ocean_obs_on_target(
 # -- Field computation (export_biasmap schema) --------------------------------
 
 
+def _benchmark_climatologies(
+    bench, var: str, model: str, variant: str, period, seasons,
+) -> dict[str, xr.DataArray | None]:
+    """Annual and seasonal climatologies of one benchmark member.
+
+    Full-depth variables are read once, surface level only, and all seasons
+    are formed from that series: their zarr chunks span many levels, so each
+    further pass over the store would decompress the whole water column again.
+    """
+    if var not in _DEPTH_VARS:
+        out = {"annual": bench.load_var_for_model_var(
+            var, model, variant=variant, period=period)}
+        if out["annual"] is not None:
+            for s in seasons:
+                try:
+                    out[s] = bench.load_var_for_model_var(
+                        var, model, variant=variant, period=period, season=s)
+                except Exception:  # noqa: BLE001
+                    out[s] = None
+        return out
+
+    series = bench.load_var_for_model_var(
+        var, model, variant=variant, period=period,
+        surface=True, time_mean=False)
+    if series is None:
+        return {"annual": None}
+    out = {"annual": series.mean("time")}
+    for s in seasons:
+        months = series["time.season"] == s
+        if bool(months.any()):
+            out[s] = series.sel(time=months).mean("time")
+    return out
+
+
 def compute_ocean_fields(
     diag, var: str, period, method: str = "nearest",
     *, benchmarks=None, want_individual: bool = False, obs_name=None,
@@ -590,10 +627,13 @@ def compute_ocean_fields(
         for model, variant in bench.get_member_pairs():
             member_label = f"{model}/{variant}"
             try:
-                da = bench.load_var_for_model_var(
-                    var, model, variant=variant, period=mperiod)
+                clims = _benchmark_climatologies(
+                    bench, var, model, variant, mperiod, seasonal)
             except Exception:  # noqa: BLE001
-                da = None
+                logger.warning("  benchmark %s: loading %s failed",
+                               member_label, var, exc_info=True)
+                continue
+            da = clims.get("annual")
             if da is None:
                 continue
             try:
@@ -610,13 +650,7 @@ def compute_ocean_fields(
                 indiv["annual"][member_label] = {
                     "regrid": reg, "bias": reg - obs_fields["annual"]}
             for s in seasonal:
-                if s not in periods:
-                    continue
-                try:
-                    da_s = bench.load_var_for_model_var(
-                        var, model, variant=variant, period=mperiod, season=s)
-                except Exception:  # noqa: BLE001
-                    da_s = None
+                da_s = clims.get(s)
                 if da_s is None:
                     continue
                 reg_s = regrid_scatter(

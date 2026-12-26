@@ -418,6 +418,7 @@ If your data format is not supported, create a new loader class (see `GRIBLoader
 - Two ensemble modes: `"one_per_model"` (first variant per model) or `"all_members"` (all variants)
 - Config supports both `variants: [list]` (new) and `variant: str` (legacy) format
 - `load_var()` returns `None` for missing data — diagnostics should handle gracefully
+- Full-depth ocean stores (`thetao`; `so` has stores but no `cmip6_variable` yet): pass `surface=True` to select the shallowest level before anything is computed. `ocean_bias._benchmark_climatologies()` reads each member once and forms all seasons from that series (chunks span many levels, so every pass decompresses the water column)
 - Calendar normalization (360_day, noleap, standard) → first-of-month pandas timestamps
 - Sea ice (`siconc`): auto-normalized from percentage (0-100) to fraction (0-1) if needed
 - All 7 diagnostics (timeseries, seasonal_cycle, global_biases, radiation_budget, sea_ice, ocean_sst, ocean_en4) integrated — CMIP6 MMM lines/bias maps added when `cmip6.enabled: true`

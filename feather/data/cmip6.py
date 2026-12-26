@@ -28,6 +28,9 @@ from feather.data.variables import VARIABLE_REGISTRY, get_var
 
 logger = logging.getLogger(__name__)
 
+#: Depth dimension names of the CMIP6/HighResMIP ocean stores.
+_DEPTH_DIMS = ("lev", "depth", "deptht", "olevel")
+
 
 class CMIP6Loader:
     """Load CMIP6 data and compute multi-model mean on a common grid."""
@@ -95,6 +98,7 @@ class CMIP6Loader:
         season: str | None = None,
         time_mean: bool = True,
         require_full_coverage: bool = False,
+        surface: bool = False,
     ) -> xr.DataArray | None:
         """Load a single CMIP6 variable for one model+variant.
 
@@ -122,6 +126,10 @@ class CMIP6Loader:
             Used by the multi-model mean so partial-coverage models do not
             bias the ensemble. Default False (individual loads keep whatever
             overlap exists).
+        surface : bool
+            If True, keep only the shallowest level of a full-depth ocean
+            field.  Selected before anything is computed, so the other
+            levels never have to fit in memory.
 
         Returns
         -------
@@ -146,6 +154,8 @@ class CMIP6Loader:
         if da is None:
             self._record_member(cmip6_var, model, variant, "no_store", table=table)
             return None
+        if surface:
+            da = self._shallowest_level(da)
         coverage = (provenance.time_coverage(da)
                     if provenance.current_run() is not None else {})
 
@@ -211,6 +221,17 @@ class CMIP6Loader:
         self._record_member(cmip6_var, model, variant, None, table=table,
                             **coverage)
         return da.compute()
+
+    @staticmethod
+    def _shallowest_level(da: xr.DataArray) -> xr.DataArray:
+        """Select the level closest to the surface (no-op without depth)."""
+        depth = next((d for d in da.dims if str(d).lower() in _DEPTH_DIMS), None)
+        if depth is None:
+            return da
+        index = 0
+        if depth in da.coords:
+            index = int(np.argmin(np.abs(da[depth].values)))
+        return da.isel({depth: index}, drop=True)
 
     def _record_member(
         self, cmip6_var: str, model: str, variant: str | None,
@@ -322,7 +343,7 @@ class CMIP6Loader:
         model : str
             CMIP6 model name.
         **kwargs
-            Passed to :meth:`load_var` (variant, period, season).
+            Passed to :meth:`load_var` (variant, period, season, surface).
 
         Returns
         -------

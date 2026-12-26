@@ -419,6 +419,33 @@ class TestLoadVarForModelVar:
         assert result is None
 
 
+class TestSurfaceLevel:
+    """``surface=True`` on full-depth ocean stores (thetao)."""
+
+    def _loader(self, tmp_path, levels, depth="lev"):
+        loader = CMIP6Loader(_make_config(tmp_path))
+        loader._zarr_dir = str(tmp_path / "zarr")
+        flat = _synth_cmip6_ds("thetao", base_temp=20.0)
+        ds = xr.concat([flat - z / 100 for z in levels],
+                       dim=xr.DataArray(levels, dims=depth, name=depth))
+        ds = ds.transpose("time", depth, "lat", "lon")
+        _write_zarr(tmp_path, "ModelA", "r1i1p1f1", "Omon", "thetao", ds)
+        return loader, flat["thetao"]
+
+    @pytest.mark.parametrize("levels", [[5.0, 100.0], [100.0, 5.0]])
+    @pytest.mark.parametrize("depth", ["lev", "olevel"])
+    def test_shallowest_level(self, tmp_path, levels, depth):
+        loader, flat = self._loader(tmp_path, levels, depth)
+        out = loader.load_var_for_model_var(
+            "thetao", "ModelA", variant="r1i1p1f1", surface=True)
+        assert out.dims == ("lat", "lon")
+        np.testing.assert_allclose(out, flat.mean("time") - 0.05, atol=1e-6)
+
+    def test_noop_without_depth(self):
+        da = _synth_cmip6_ds("tos")["tos"]
+        assert CMIP6Loader._shallowest_level(da) is da
+
+
 # ═════════════════════════════════════════════════════════════════════
 # TestMultiModelMean
 # ═════════════════════════════════════════════════════════════════════

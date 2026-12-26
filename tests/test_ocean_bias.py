@@ -501,3 +501,42 @@ class TestAbsoluteSalinity:
         out = ob.surface_sa_to_sp(self.CFG, _latlon(35.0, lats, lons), "nemo")
         assert float(out.sel(lat=40, lon=200)) == pytest.approx(
             float(gsw.SP_from_SA(35.0, 0, 200.0, 40.0)))
+
+
+class TestBenchmarkClimatologies:
+    def _bench(self, calls):
+        import pandas as pd
+
+        time = pd.date_range("2000-01-01", periods=24, freq="MS")
+        series = xr.DataArray(
+            np.arange(24.0)[:, None, None] * np.ones((1, 2, 2)),
+            dims=("time", "lat", "lon"),
+            coords={"time": time, "lat": [0.0, 1.0], "lon": [0.0, 1.0]})
+
+        def load(var, model, *, variant, period, season=None, surface=False,
+                 time_mean=True):
+            calls.append((season, surface))
+            da = series
+            if season:
+                da = da.sel(time=da["time.season"] == season)
+            return da.mean("time") if time_mean else da
+
+        return SimpleNamespace(load_var_for_model_var=load)
+
+    def test_depth_variable_read_once_at_the_surface(self):
+        depth, flat = [], []
+        args = ("M", "r1", ("2000", "2001"), ["DJF", "JJA"])
+        got = ob._benchmark_climatologies(self._bench(depth), "thetao", *args)
+        want = ob._benchmark_climatologies(self._bench(flat), "tos", *args)
+        assert depth == [(None, True)]
+        assert flat == [(None, False), ("DJF", False), ("JJA", False)]
+        assert set(got) == set(want) == {"annual", "DJF", "JJA"}
+        for k in want:
+            xr.testing.assert_allclose(got[k], want[k])
+
+    def test_missing_member(self):
+        bench = SimpleNamespace(load_var_for_model_var=lambda *a, **k: None)
+        for var in ("thetao", "tos"):
+            out = ob._benchmark_climatologies(
+                bench, var, "M", "r1", ("2000", "2001"), ["DJF"])
+            assert out["annual"] is None

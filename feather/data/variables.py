@@ -365,6 +365,8 @@ VARIABLE_REGISTRY: dict[str, VarInfo] = {
         domain="o3d", cmap="cmo.thermal",
         obs_dataset="EN4", obs_variable="thetao",
         destine_variable="avg_thetao",
+        # Full-depth stores: load with ``surface=True`` where possible.
+        cmip6_variable="thetao", cmip6_table="Omon",
         group="ocean_3d",
     ),
     "so": VarInfo(
