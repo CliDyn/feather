@@ -446,6 +446,42 @@ class TestSurfaceLevel:
         assert CMIP6Loader._shallowest_level(da) is da
 
 
+class TestStitchDifferentGrids:
+    """Historical and scenario stores of one model on different grids."""
+
+    def _loader(self, tmp_path, scenario):
+        cfg = _make_config(tmp_path)
+        cfg.cmip6["experiments"] = ["historical", "ssp370"]
+        loader = CMIP6Loader(cfg)
+        loader._zarr_dir = str(tmp_path / "zarr")
+        _write_zarr(tmp_path, "ModelA", "r1i1p1f1", "Omon", "tos",
+                    _synth_cmip6_ds("tos", n_months=12))
+        scenario = scenario.assign_coords(
+            time=xr.date_range("1991-01", periods=12, freq="MS"))
+        scenario.to_zarr(str(
+            tmp_path / "zarr" / "ModelA_ssp370_r1i1p1f1_Omon_tos.zarr"))
+        return loader
+
+    def test_same_grid_is_joined(self, tmp_path):
+        loader = self._loader(tmp_path, _synth_cmip6_ds("tos"))
+        da = loader._open_stitched("tos", "ModelA", "r1i1p1f1", "Omon")
+        assert dict(da.sizes) == {"time": 24, "lat": 36, "lon": 72}
+
+    @pytest.mark.parametrize("rename", [{"lat": "y", "lon": "x"}, {}])
+    def test_other_grid_is_not_joined(self, tmp_path, caplog, rename):
+        """Regular historical + native scenario (MIROC-ES2L thetao)."""
+        scenario = _synth_cmip6_ds(
+            "tos", lats=np.arange(-85.0, 90, 10.0)).rename(rename)
+        loader = self._loader(tmp_path, scenario)
+        with caplog.at_level("WARNING"):
+            da = loader._open_stitched("tos", "ModelA", "r1i1p1f1", "Omon")
+        assert dict(da.sizes) == {"time": 12, "lat": 36, "lon": 72}
+        assert "different grid" in caplog.text
+        out = loader.load_var_for_model_var(
+            "tos", "ModelA", variant="r1i1p1f1", period=("1990", "1990"))
+        assert out.dims == ("lat", "lon")
+
+
 # ═════════════════════════════════════════════════════════════════════
 # TestMultiModelMean
 # ═════════════════════════════════════════════════════════════════════

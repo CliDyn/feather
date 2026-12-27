@@ -782,6 +782,16 @@ class CMIP6Loader:
             return [str(single)]
         return ["historical"]
 
+    @staticmethod
+    def _space_sizes(da: xr.DataArray) -> dict[str, int]:
+        """Sizes of all dimensions except time."""
+        return {str(d): n for d, n in da.sizes.items() if d != "time"}
+
+    @classmethod
+    def _same_grid(cls, a: xr.DataArray, b: xr.DataArray) -> bool:
+        """True when two segments share their non-time dimensions and sizes."""
+        return cls._space_sizes(a) == cls._space_sizes(b)
+
     def _open_stitched(
         self, cmip6_var: str, model: str, variant: str, table: str,
     ) -> xr.DataArray | None:
@@ -790,7 +800,8 @@ class CMIP6Loader:
         Each experiment (e.g. historical, ssp370) is a separate zarr store
         for the same ``variant``. Missing experiments are skipped (a model
         with no ssp370 for the configured variant simply ends at the
-        historical period). Surviving segments with a ``time`` dimension are
+        historical period), and so are experiments published on another grid
+        than the first one. Surviving segments with a ``time`` dimension are
         time-normalized, concatenated, sorted and de-duplicated. Returns the
         raw (un-sliced) DataArray, or ``None`` if nothing is available.
         """
@@ -813,6 +824,16 @@ class CMIP6Loader:
                 da = self._normalize_time(da)
                 if da is None:
                     continue
+            if segments and not self._same_grid(segments[0], da):
+                # Concatenating would broadcast one grid against the other
+                # (MIROC-ES2L thetao: 13 TB for the surface level alone).
+                logger.warning(
+                    "%s/%s: %s is on a different grid (%s) than the preceding "
+                    "experiment (%s) - not joined, series ends there",
+                    model, cmip6_var, experiment,
+                    self._space_sizes(da), self._space_sizes(segments[0]),
+                )
+                continue
             segments.append(da)
 
         if not segments:
